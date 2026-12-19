@@ -1,5 +1,7 @@
 # Dokumentace irswitch — mapa pro lidi i modely
 
+**Rozpracovaný Director 5.6** · [Výběr tématu a formulace komentáře](inflight/README.md#director-56) · [nastavení](../../CONFIG.md)
+
 **Aktuální stav (2026-09-25):** NarrativeRuntime již je na `master`; staré poznámky o integrační větvi níže jsou historické. Nový topic `feat/remote-commentary-microplan` popisuje [remote M1, skutečné vstupní fakty a provozní test](../v2.0.0/remote-commentary-microplan.md). Konfigurace: [CONFIG.md](../../CONFIG.md), stav modelu: [API.md](../../API.md). Chybějící historické doménové stránky tato změna neobnovuje; aktuální runtime najdeš přes v2 index a handover.
 
 **Čti tohle dřív, než začneš grepovat `src/`.** Po změně kódu **stejnou složku zase aktualizuj** (skill `dokumentace`, agent `docs-keeper`). Tichý skip není OK — buď page, nebo `Docs: no change (reason …)`.

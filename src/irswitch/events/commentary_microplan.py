@@ -382,7 +382,8 @@ def plan_from_accepted(
         total = _incident_points(metrics.get("total"))
         if points is None or total is None or points > total:
             return None
-        claims = (f"has gained {points} incident points, bringing the total to {total}",)
+        unit = "point" if points == 1 else "points"
+        claims = (f"has gained {points} incident {unit}, bringing the total to {total}",)
     elif kind in {"PIT_ENTRY", "PIT_EXIT"}:
         position_key = "entryPosition" if kind == "PIT_ENTRY" else "exitPosition"
         position = _place(metrics.get(position_key))
@@ -426,12 +427,16 @@ def plan_from_accepted(
                 f"That lap is {delta_ms / 1000:.3f} seconds {comparison} than {subject}'s previous best lap."
             )
     if kind in {"POSITION_GAINED", "POSITION_LOST"}:
+        assert old_position is not None and new_position is not None
         input_fields.extend((("old_position", old_position), ("new_position", new_position)))
     if kind == "FINISH":
+        assert position is not None
         input_fields.append(("finish_position", position))
     if kind == "FINAL_LAP":
+        assert isinstance(lap_number, int)
         input_fields.append(("lap_number", lap_number))
     if kind == "FIELD_FACT" and metrics.get("fact") == "position":
+        assert position is not None
         input_fields.append(("current_position", position))
         if lap_number is not None:
             input_fields.append(("lap_number", lap_number))

@@ -19,6 +19,7 @@ import aiohttp
 
 from irswitch.events.commentary_grounding import free_grounding_reasons
 from irswitch.events.commentary_microplan import M2_SYSTEM, Microplan, digest
+from irswitch.events.director_brief import SYSTEM, build_brief
 from irswitch.events.semantic_verifier import free_wording_reasons
 
 
@@ -35,6 +36,7 @@ class ModelSettings:
     timeout_s: float = 1.5
     max_tokens: int = 96
     warmup: bool = True
+    director_56: bool = False
 
     @classmethod
     def from_values(cls, values: dict[str, Any]) -> ModelSettings:
@@ -49,6 +51,10 @@ class ModelSettings:
     @property
     def signature(self) -> str:
         return digest(self.__dict__)
+
+    @property
+    def uses_brief(self) -> bool:
+        return self.director_56 and self.effective_wording_policy == "experimental_free"
 
     @property
     def effective_wording_policy(self) -> str:
@@ -159,7 +165,11 @@ class ModelClient:
             "provider": cfg.provider,
             "mode": cfg.mode,
             "model": cfg.model,
-            "profile": "M2/1" if cfg.provider == "remote" else "tight/1",
+            "profile": (
+                "Director/5.6"
+                if cfg.uses_brief
+                else "M2/1" if cfg.provider == "remote" else "tight/1"
+            ),
             "wordingPolicy": cfg.effective_wording_policy,
             "timeoutSeconds": cfg.timeout_s,
             "enabled": cfg.enabled,
@@ -229,7 +239,10 @@ class ModelClient:
         return plan
 
     def _body(self, cfg: ModelSettings, plan: Microplan) -> dict[str, Any]:
-        if cfg.provider == "remote":
+        if cfg.uses_brief:
+            system = SYSTEM
+            user = build_brief(plan).prompt()
+        elif cfg.provider == "remote":
             system = M2_SYSTEM
             now_ms = round(self._clock() * 1000)
             recent = tuple(
@@ -259,7 +272,9 @@ class ModelClient:
             "stream": False,
             "temperature": 0.3 if cfg.provider == "remote" else 0.2,
             "top_p": 1 if cfg.provider == "remote" else 0.8,
-            "max_tokens": 192 if cfg.provider == "remote" else cfg.max_tokens,
+            "max_tokens": (
+                512 if cfg.uses_brief else 192 if cfg.provider == "remote" else cfg.max_tokens
+            ),
             "reasoning_effort": "none",
             "n": 1,
         }
@@ -316,7 +331,7 @@ class ModelClient:
             content = message["content"]
             if not isinstance(content, str) or len(content) > 4096:
                 raise ModelFailure("response_shape")
-            if cfg.provider == "remote":
+            if cfg.provider == "remote" and not cfg.uses_brief:
                 data = json.loads(content)
                 if set(data) != {"action", "used_fact_ids", "candidates"}:
                     raise ModelFailure("response_shape")
@@ -407,6 +422,9 @@ class ModelClient:
         try:
             headers = self._headers(cfg)
             request_plan = self._request_plan(plan) if cfg.provider == "remote" else plan
+            brief = build_brief(request_plan) if cfg.uses_brief else None
+            if brief:
+                row["creativeFreedom"] = brief.profile
             body = self._body(cfg, request_plan)
             row["promptHash"] = digest(body)
             self.trace(
@@ -446,6 +464,8 @@ class ModelClient:
                     row["shapeReasons"] = shape_reasons
                     raise ModelFailure("speech_shape_rejected")
                 grounding_reasons = free_grounding_reasons(text, request_plan)
+                if brief and not brief.accepts(text):
+                    grounding_reasons.append("director_brief_mismatch")
                 row["groundingGuard"] = "passed" if not grounding_reasons else "rejected"
                 if grounding_reasons:
                     row["groundingReasons"] = grounding_reasons

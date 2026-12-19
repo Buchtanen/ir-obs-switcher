@@ -1,5 +1,9 @@
 # Events — branch delta (#272 **CLOSED**; #273 **CLOSED**; #274 closeout evidence; #275 CLOSED; #276 CLOSED; #277 **CLOSED** slice 7 inventory shadow; #284 **CLOSED** merged @ `77452a9`; **#362** live mixed-source admit)
 
+## Director 5.6
+
+See the [in-flight implementation notes](../inflight/README.md#director-56) for the branch-specific changes to speech preparation and model wording.
+
 ## Current-fact remote commentary (2026-09-30)
 
 **#389 follow-up:** `feat/commentary-grounded-input` adds remote `M2/1` structured fields and same-session playback-accepted history in `commentary_microplan.py` / `commentary_model.py`, plus the partial experimental guard in `commentary_grounding.py`. M2 added `INCIDENT`, `PIT_ENTRY`, `PIT_EXIT`; the 30 September follow-up adds verified speech plans for position gain/loss, finish, final lap, current position or SDK repair requirements, separate stopped/off-track/towing/rolling/rejoined incident aftermath states, recovery after a verified stop and selected session flags. Repair time is included only during confirmed active pit service, and a cleared warning is not called a completed repair. `LAP_COMPLETE` can carry a validated quicker-than-previous-best delta. HUNTING gap reduction can compare played updates across detector correlation IDs for the same ordered actor pair and session. Explicit model skip remains silent; failures may use a still-current authored fallback. The live TTS route bypasses legacy LLM polish. The 33-second configured silence deadline rearms after a pass without eligible fresh facts. Versioned NarrativeTape records context; a separate bounded `commentary-trace/1` companion in `commentary.tape.output_dir` now links accepted source, reduction, plan, model request/outcome, selection and playback acceptance when tape capture is enabled. [Current contract, guards and limits](../../v2.0.0/remote-commentary-microplan.md#runtime-boundary). Another stream is needed to assess audible effectiveness.

@@ -138,7 +138,8 @@
     "commentary.llm.provider": "local",
     "commentary.llm.mode": "live",
     "commentary.llm.api_key_env": "IRSWITCH_LLM_API_KEY",
-    "commentary.llm.wording_policy": "strict"
+    "commentary.llm.wording_policy": "strict",
+    "commentary.llm.director_56": false
   },
   "keyDefinitions": [
     {
@@ -1178,6 +1179,20 @@
       "sensitive": false,
       "unit": null,
       "valueType": "string"
+    },
+    {
+      "key": "commentary.llm.director_56",
+      "keyClass": "static",
+      "default": false,
+      "defaultSource": "literal",
+      "applyBoundary": "next_request",
+      "boundaryNote": "Recheck the active Director before planning and speech",
+      "boundaryOwner": "narrative_actor",
+      "constraints": {"normativeAllowed": "bool"},
+      "preflightComponent": null,
+      "sensitive": false,
+      "unit": null,
+      "valueType": "boolean"
     },
     {
       "key": "commentary.llm.wording_policy",

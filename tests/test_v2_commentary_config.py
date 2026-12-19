@@ -14,6 +14,7 @@ from irswitch.contracts.resources import packaged_schema_bytes
 ROOT = Path(__file__).resolve().parents[1]
 GOLDENS = json.loads((ROOT / "docs/v2.0.0/machine/config-goldens.json").read_text(encoding="utf-8"))
 MODEL_EXTENSION = {
+    "commentary.llm.director_56": False,
     "commentary.llm.provider": "local",
     "commentary.llm.mode": "live",
     "commentary.llm.wording_policy": "strict",

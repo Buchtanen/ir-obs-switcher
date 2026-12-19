@@ -456,6 +456,7 @@ class RaceRuntime:
                 exposure_store=exposure_store,
                 freshness_gate=FreshnessGate(opportunity_queue),
                 realization_config_signature=lambda: model_client.settings().signature,
+                director_56_enabled=lambda: model_client.settings().director_56,
                 realization_wording_policy=lambda: model_client.settings().effective_wording_policy,
                 on_microplan_spoken=model_client.note_spoken,
                 on_silence_due=self._request_narrative_silence_fact,

@@ -73,7 +73,7 @@ _SECONDS = re.compile(r"\b(\d+(?:\.\d+)?|[a-z]+)(?:\s+|-)(?:seconds?|secs?)\b", 
 _POSITIONS = re.compile(r"\bP(\d{1,3})\b|\b(\d{1,3})(?:st|nd|rd|th)\b", re.I)
 _ORDINALS = re.compile(r"\b(?:" + "|".join(_ORDINAL_WORDS) + r")\b", re.I)
 _INCIDENT_POINTS = re.compile(
-    r"\b(\d+|" + "|".join(_NUMBER_WORDS) + r")\s+(?:more |additional )?incident points\b",
+    r"\b(\d+|" + "|".join(_NUMBER_WORDS) + r")\s+(?:more |additional )?incident points?\b",
     re.I,
 )
 _INCIDENT_TOTAL = re.compile(
@@ -85,7 +85,7 @@ _DIGITS = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])")
 _COUNTED_INCIDENTS = re.compile(
     r"\b(?:\d+|"
     + "|".join(_NUMBER_WORDS)
-    + r")\s+(?:new |separate |distinct )?incidents?\b(?!\s+points\b)",
+    + r")\s+(?:new |separate |distinct )?incidents?\b(?!\s+points?\b)",
     re.IGNORECASE,
 )
 

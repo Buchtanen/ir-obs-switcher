@@ -1,5 +1,36 @@
 # In-flight documentation — `codex/commentary-story-flow-spec`
 
+## Director 5.6
+
+Větev `feat/director-5-6` navazuje na [návrh 5.5](../../v2.0.0/director-5-5.md). Laboratorní měření popisují syntetické situace. Ověření načasování řeči vyžaduje celý závod se zvukem.
+
+### Výběr tématu
+
+Volba `[commentary.llm] director_56 = true` mění výběr řeči i bez generování modelem. Režie porovnává způsobilé podklady M2 s rozpracovanou přípravou. Přednost mají dojezd, vlajky a incidenty, poté změna pozice, živý souboj a běžné kolo. Opakování téhož útoku nemá rušit platnou přípravu. Změnu pozice lze hlásit jen v režimu události `RACE`. Pokud právě zní automatická řeč, režie po jejím dokončení znovu posoudí poslední platný výsledek. Odklad neprodlužuje platnost.
+
+### Formulace
+
+Pro generování A/B/C použij funkční vzdálené připojení podle [návodu k modelu](../../v2.0.0/remote-commentary-microplan.md). V existující sekci uprav následující klíče a zachovej nastavení HTTPS adresy, modelu a proměnné s klíčem.
+
+```ini
+[commentary.llm]
+director_56 = true
+enabled = true
+provider = remote
+wording_policy = experimental_free
+mode = shadow
+```
+
+**Pozor na živý výběr tématu.** `shadow` oddělí jen výstup modelu. Režie může dál vybírat připravené věty pro hlas. První kontrolu proveď mimo vysílání. Použij `mode = live` až po vyhodnocení vět. Návrat k původní režii provedeš nastavením `director_56 = false` a obnovením původních voleb modelu.
+
+Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro běžnou parafrázi nebo C pro živější formulaci souboje. Model smí vrátit jednu anglickou větu do 24 slov. Rozpočet 512 tokenů je pevný. Aplikace dál kontroluje povolené formulace, fakta a platnost podkladu. Při odmítnutí může zaznít připravená věta ze stejného platného podkladu. Profil D s volnými metaforami není k dispozici.
+
+### Ověření před přenosem
+
+1. Porovnej stejnou stopu se zapnutou a vypnutou funkcí. Při opakování útoku stejného soupeře zkontroluj ID rozpracovaného požadavku a původní lhůtu. Při výměně soupeře nesmí zaznít stará odpověď.
+2. Během řeči potvrď posun ze sedmého na šesté místo. Po doznění má zaznít stále platný výsledek nejvýše jednou. Opakuj s odvolaným výsledkem a s vypnutím komentáře. V obou případech musí následovat ticho.
+3. V modelových odpovědích kontroluj jména, směr změny, hodnoty i jednotky. Při změně pořadí bez doloženého předjetí nesmí hlas ohlásit předjetí. V [diagnostice](../../../API.md) odliš přijetí věty od skutečného přehrání a čas do vyslovení údaje ověř v záznamu OBS.
+
 ## Studio integration (open work)
 
 UI followup [#379](https://github.com/Buchtanen/ir-obs-switcher/issues/379):

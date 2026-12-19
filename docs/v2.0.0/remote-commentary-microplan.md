@@ -1,5 +1,7 @@
 # Current-fact commentary and remote M2
 
+For the optional Director 5.6 path see [branch behavior and verification](../dokumentace/inflight/README.md#director-56). The M2 instructions below describe the baseline.
+
 **Current topic: [#389](https://github.com/Buchtanen/ir-obs-switcher/issues/389), `feat/commentary-grounded-input`.** Remote `M2/1` adds typed fact fields, a bounded history of playback-accepted speech, explicit model skip and a partial experimental grounding guard. The 29 September stream supplied live diagnostic evidence of sparse commentary; the follow-up changes below still need another audible stream test. The M1 benchmark and earlier deployment notes below are historical evidence, not verification of this follow-up.
 
 **Historical M1 status (2026-09-25):** the original implementation was on `feat/remote-commentary-microplan`, based on `master@a381307`. The server's model ID is an alias; an OpenAI-compatible wire format does not establish the server's model implementation or operator.
