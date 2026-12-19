@@ -1,5 +1,7 @@
 # Commentary engine
 
+**Director 5.6 development branch** · [Operating limits and verification](docs/dokumentace/inflight/README.md#director-56) · [Configuration](CONFIG.md)
+
 **Current runtime (2026-09-25):** `master` uses EN-only `NarrativeRuntime`. The current-fact remote model extension is documented in [Current-fact commentary and remote M1](docs/v2.0.0/remote-commentary-microplan.md), with configuration in [CONFIG.md](CONFIG.md). It is opt-in on `feat/remote-commentary-microplan`; stream/TTS validation remains pending.
 
 ## Historical Phase 0 implementation

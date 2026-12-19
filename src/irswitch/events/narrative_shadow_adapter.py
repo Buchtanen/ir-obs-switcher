@@ -71,6 +71,14 @@ def adapt_batch_for_shadow(
             envelope = thaw_envelope(accepted.envelope)
             payload = {
                 "sourceIdentity": {
+                    "mode": envelope.mode,
+                    "eventType": envelope.event_type,
+                    "phase": envelope.phase,
+                    "subject": envelope.subject.car_id,
+                    "source": accepted.source,
+                    "audiences": list(accepted.audiences),
+                    "sourceMonoMs": envelope.monotonic_ms,
+                    "publication": batch.stream_sequence,
                     "sessionId": batch.session_id,
                     "correlationId": envelope.correlation_id or accepted.event_id,
                 }

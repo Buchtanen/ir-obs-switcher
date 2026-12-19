@@ -33,6 +33,8 @@ Enabling commentary during an already active OBS stream creates a new narrative 
 
 The effective consecutive-beat limit is the minimum of the public director value and the selected StoryDefinition limit. Story cadence uses the maximum of global, policy-profile and StoryDefinition minima. These combinations only tighten catalog safety; config cannot make a story looser than its frozen catalog bound.
 
+[Director 5.6](../dokumentace/inflight/README.md#director-56) adds the optional boolean `commentary.llm.director_56` (default false, next_request). Speech selection is independent of model mode. A/B/C wording requires enabled remote experimental_free.
+
 NarrativeMailbox capacity is deliberately not public config in v2. Its fixed `64 = 56 ordinary + 7 protected + 1 emergency` admission invariant is part of the actor safety contract; changing it requires an actor-contract/schema review rather than live tuning.
 
 ### LLM and TTS
@@ -40,10 +42,7 @@ NarrativeMailbox capacity is deliberately not public config in v2. Its fixed `64
 | Key | Type | Default | Allowed | Unit | Apply boundary |
 | --- | --- | --- | --- | --- | --- |
 | `commentary.llm.enabled` | bool | `false` | bool | — | `next_beat_plan` |
-| `commentary.llm.provider` | enum | `local` | `local`, `remote` | — | `next_request`; old-config speech is rejected |
-| `commentary.llm.mode` | enum | `live` | `live`, `shadow` | — | `next_request`; old-config speech is rejected |
-| `commentary.llm.api_key_env` | string | `IRSWITCH_LLM_API_KEY` | environment variable name, 1–128 chars | — | `next_request`; stores no token |
-| `commentary.llm.base_url` | URL | `http://127.0.0.1:11434/v1` | local/LAN policy, or explicit remote HTTPS | — | `next_beat_plan` |
+| `commentary.llm.base_url` | URL | `http://127.0.0.1:11434/v1` | local/LAN HTTP(S) policy below | — | `next_beat_plan` |
 | `commentary.llm.model` | string | `qwen3:4b-instruct-2507-q4_K_M` | 1–128 chars | — | `next_beat_plan`; starts preflight at acceptance |
 | `commentary.llm.timeout_s` | float | `1.5` | 0.2–10 | monotonic seconds | `next_request` |
 | `commentary.llm.max_tokens` | int | `96` | 32–256 | tokens | `next_request` |
@@ -60,7 +59,19 @@ NarrativeMailbox capacity is deliberately not public config in v2. Its fixed `64
 | `commentary.tts.duck_ratio` | float | `0.25` | 0–1 | original-volume fraction | `next_utterance` |
 | `commentary.tts.duck_fade_ms` | int | `750` | 0–5000 | milliseconds | `next_utterance` |
 
-On the current-fact adapter, `llm.enabled=false` disables generation and uses a supported input-derived authored sentence. `llm.mode=shadow` submits a bounded background evaluation without waiting for it or playing its result. In `live`, unavailable/rejected generation may fall back to the same still-current bundle's authored sentence; unsupported or stale inputs are silent. This supersedes the original freeze's no-same-beat-fallback policy for this adapter. Profile ordering remains `tight < balanced < loose`; `llm.max_profile` cannot promote a catalog family. Remote `M1/1` fixes sampling and its token budget (192); local `tight/1` honors `llm.max_tokens`.
+### Remote runtime extensions
+
+The packaged contract extends the frozen table above. Remote HTTPS is available only through the explicit provider setting. With Director 5.6 enabled, remote experimental wording is checked against complete input-derived variants in addition to the ordinary grounding checks.
+
+| Key | Type | Default | Allowed | Unit | Apply boundary |
+| --- | --- | --- | --- | --- | --- |
+| `commentary.llm.director_56` | bool | `false` | bool | — | `next_request` |
+| `commentary.llm.provider` | enum | `local` | `local`, `remote` | — | `next_request`; old-config speech is rejected |
+| `commentary.llm.mode` | enum | `live` | `live`, `shadow` | — | `next_request`; old-config speech is rejected |
+| `commentary.llm.wording_policy` | enum | `strict` | `strict`, `experimental_free` | — | `next_request`; remote-only experiment skips sentence membership checks, records `semanticCheck=not_enforced`; local remains strict |
+| `commentary.llm.api_key_env` | string | `IRSWITCH_LLM_API_KEY` | environment variable name, 1–128 chars | — | `next_request`; stores no token |
+
+On the current-fact adapter, `llm.enabled=false` disables generation and uses a supported input-derived authored sentence. `llm.mode=shadow` submits a bounded background evaluation without waiting for it or playing its result. In `live`, unavailable/rejected generation may fall back to the same still-current bundle's authored sentence; unsupported or stale inputs are silent. This supersedes the original freeze's no-same-beat-fallback policy for this adapter. Profile ordering remains `tight < balanced < loose`; `llm.max_profile` cannot promote a catalog family. Remote M2 uses 192 tokens. Director 5.6 remote experimental wording uses 512. Local `tight/1` honors `llm.max_tokens`.
 
 `tts.backend=auto` resolves once per backend generation in the existing compatibility order `sapi` then `espeak`; SuperTonic remains explicit because loading it has material model/device cost. The resolved backend ID is snapshotted into each utterance/tape record. Once an utterance is dispatched, start/failure/timeout never falls through to another TTS backend for that text; recovery requires a new explicit backend generation/preflight, preventing duplicate late audio.
 

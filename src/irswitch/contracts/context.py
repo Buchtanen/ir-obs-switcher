@@ -252,6 +252,7 @@ class ApplyContextBatch:
 class ContextBatchPart:
     batch: ApplyContextBatch
     external_order: ExternalOrder
+    final_part: bool = True
 
     @property
     def context_revision(self) -> ContextRevision:

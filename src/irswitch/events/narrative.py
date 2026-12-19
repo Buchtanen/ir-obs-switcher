@@ -167,6 +167,7 @@ def partition_context_batches(
                     None if not source_orders else source_orders[0].source_ordinal,
                     None if not source_orders else source_orders[-1].source_ordinal,
                 ),
+                final_part=offset + len(chunk) >= len(events),
             )
         )
     return tuple(parts)

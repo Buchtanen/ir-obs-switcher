@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
@@ -22,8 +23,9 @@ from irswitch.contracts.catalog_loader import NarrativeCatalog
 from irswitch.contracts.command import NarrativeCommand
 from irswitch.contracts.context import ContextBatchPart
 from irswitch.contracts.runtime_catalog import load_runtime_catalog as load_narrative_catalog
-from irswitch.events.commentary_microplan import Microplan
+from irswitch.events.commentary_microplan import Microplan, digest
 from irswitch.events.detector_bank import DetectorBank
+from irswitch.events.director_memory import BATTLES, POSITIONS, DirectorMemory
 from irswitch.events.episode_registry import EpisodeIntent, EpisodeRegistry
 from irswitch.events.exposure_store import ExposureIntent, ExposureStore
 from irswitch.events.freshness_commit import (
@@ -54,6 +56,8 @@ from irswitch.events.story_director import (
     DirectorWorld,
     StoryDirector,
 )
+
+logger = logging.getLogger(__name__)
 
 RuntimeState = Literal["disabled", "starting", "ready", "degraded", "stopping", "stopped"]
 LaneState = Literal["idle", "building", "committed", "speaking", "stopping"]
@@ -316,13 +320,22 @@ class NarrativeRuntime:
         tape_writer: NarrativeTapeWriter | None = None,
         shutdown_flush_timeout_s: float = 2.0,
         realization_config_signature: Callable[[], str] | None = None,
+        director_56_enabled: Callable[[], bool] | None = None,
+        realization_wording_policy: Callable[[], str] | None = None,
         on_microplan_spoken: Callable[[Microplan], None] | None = None,
+        on_silence_due: Callable[[], None] | None = None,
+        on_trace: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> None:
         # Empty NarrativeMailbox is falsy via __len__; only replace on None so
         # ingress/shadow cutover can share one injected mailbox identity.
         self._mailbox = mailbox if mailbox is not None else NarrativeMailbox()
         self._realization_config_signature = realization_config_signature
+        self._director_56_enabled = director_56_enabled or (lambda: False)
+        self._memory = DirectorMemory()
+        self._realization_wording_policy = realization_wording_policy
         self._on_microplan_spoken = on_microplan_spoken
+        self._on_silence_due = on_silence_due
+        self._on_trace = on_trace
         self._microplans: dict[tuple[int, int], Microplan] = {}
         self._current_microplans: dict[tuple[str, str], Microplan] = {}
         self._microplan_session: str | None = None
@@ -632,11 +645,79 @@ class NarrativeRuntime:
         command = self._mailbox.dequeue()
         if command is None:
             return None
+        prior_request = dict(self._realization or {})
         result = self._reduce(command)
+        self._trace_reduction(command, result, prior_request)
         self._loop_reduce_count += 1
         self._loop_last_reduce_mono_ms = int(time.monotonic() * 1000)
         self._append_command_journal(command, result)
+        self._capture_context_tape(command, result)
         return result
+
+    def _trace_reduction(
+        self, command: NarrativeCommand, result: ReduceResult, prior: dict[str, Any]
+    ) -> None:
+        if self._on_trace is None:
+            return
+        try:
+            payload = command.payload
+            if command.kind == "CONFIG_UPDATE":
+                payload = {}  # Configuration may contain endpoints or operator values.
+            elif command.kind == "APPLY_CONTEXT_BATCH":
+                payload = {"timeline": payload.get("timeline"), "events": payload.get("events", [])}
+            self._on_trace(
+                "runtime_reduction",
+                {
+                    "commandId": str(command.command_id),
+                    "kind": command.kind,
+                    "token": command.token,
+                    "payload": payload,
+                    "priorRequestId": prior.get("requestId"),
+                    "priorBundleHash": (
+                        digest(prior["microplan"]) if prior.get("microplan") else None
+                    ),
+                    "dispatchRequestId": (self._realization or {}).get("requestId"),
+                    "result": asdict(result),
+                },
+            )
+        except Exception:
+            logger.warning("Commentary reduction trace failed")
+
+    def _capture_context_tape(self, command: NarrativeCommand, result: ReduceResult) -> None:
+        """Queue admitted truth for later stream diagnosis without disk IO here."""
+        writer = self._tape_writer
+        part = command.context_part
+        if writer is None or part is None or command.kind != "APPLY_CONTEXT_BATCH":
+            return
+        try:
+            identity = writer.manifest_identity
+            payload = {"schemaVersion": "context-applied/2", **part.batch.to_dict()}
+            writer.submit(
+                {
+                    "schemaVersion": "narrative-tape-record/2",
+                    "recordId": f"record:context:{result.reducer_sequence}",
+                    "recordType": "context_applied",
+                    "processInstanceId": identity["processInstanceId"],
+                    "broadcastEpoch": identity["broadcastEpoch"],
+                    "streamEpoch": identity["streamEpoch"],
+                    "reducerSequence": int(result.reducer_sequence),
+                    "recordedMonoMs": int(command.enqueued_mono_ms),
+                    "recordedAtUtc": None,
+                    "purposeChannel": "flow",
+                    "recordPriority": (
+                        "critical" if part.batch.has_timeline_transition else "normal"
+                    ),
+                    "tapeChannel": None,
+                    "correlationIds": [],
+                    "effectiveConfigHash": identity["effectiveConfigHash"],
+                    "configApplySequence": identity["configApplySequence"],
+                    "payloadSchemaVersion": "context-applied/2",
+                    "payload": payload,
+                }
+            )
+        except Exception:
+            # Diagnostics must never stop commentary reduction.
+            logger.exception("narrative context tape capture failed")
 
     def _append_command_journal(self, command: NarrativeCommand, result: ReduceResult) -> None:
         """Best-effort live journal row; never fails the reduce path."""
@@ -952,6 +1033,12 @@ class NarrativeRuntime:
                     ),
                     name=f"narrative-silence-{generation}",
                 )
+            elif effect == "effect:request_silence_fact":
+                if self._on_silence_due is not None:
+                    try:
+                        self._on_silence_due()
+                    except Exception:
+                        logger.exception("narrative silence fact request failed")
             elif effect == "effect:arm_validity_deadline":
                 await self._cancel_task("_validity_deadline_task")
                 generation = self._validity_generation
@@ -1226,7 +1313,14 @@ class NarrativeRuntime:
             "MAILBOX_RECOVERY": self._on_recovery,
             "SHUTDOWN": self._on_shutdown,
         }
+        if command.kind in {"MAILBOX_RECOVERY", "SHUTDOWN", "CONFIG_UPDATE"}:
+            self._memory.clear()
         disposition, effects = handlers[command.kind](command)
+        if self._memory.returning and self.mailbox_empty() and self._memory.publication is None:
+            if self._lane == "idle" and self._run_director_56():
+                self._choose_56(effects)
+            else:
+                self._memory.clear()
         return ReduceResult(
             reducer_sequence=self._reducer_sequence,
             command_id=str(command.command_id),
@@ -1304,25 +1398,66 @@ class NarrativeRuntime:
         }
         if not part.batch.timeline.get("narrativeRunActive", True):
             self._current_microplans.clear()
+        use_56 = self._director_56_enabled()
+        if (
+            not use_56
+            or part.batch.has_timeline_transition
+            or not part.batch.timeline.get("narrativeRunActive", True)
+        ):
+            self._memory.clear()
+        if use_56:
+            self._run_director_56()
         for index, event in enumerate(part.batch.events):
             identity = event.payload.get("sourceIdentity", {})
+            previous = None
             if identity:
                 session = str(identity["sessionId"])
                 if self._microplan_session != session:
                     self._current_microplans.clear()
                     self._microplan_session = session
-                self._current_microplans.pop((session, str(identity["correlationId"])), None)
+                    self._memory.clear()
+                previous = self._current_microplans.pop(
+                    (session, str(identity["correlationId"])), None
+                )
             raw = event.payload.get("microplan")
-            if isinstance(raw, dict):
+            parsed = Microplan.from_dict(raw) if isinstance(raw, dict) else None
+            if (
+                use_56
+                and previous
+                and parsed
+                and previous.beat_id in BATTLES
+                and previous.beat_id == parsed.beat_id
+                and previous.actors == parsed.actors
+                and previous.input_fields == parsed.input_fields
+                and previous.allowed == parsed.allowed
+                and self._lane == "building"
+                and previous == self._selected_microplan
+            ):
+                parsed = previous
+            if use_56 and identity.get("eventType") in POSITIONS:
+                old = self._memory.positions.get(str(identity["subject"]))
+                if (
+                    identity.get("phase") in {"EXIT", "CANCEL"}
+                    and old
+                    and old.correlation_id != identity.get("correlationId")
+                ):
+                    continue
+                if identity.get("mode") != "RACE":
+                    parsed = None
+                parsed = self._memory.position(
+                    str(identity["subject"]), parsed, self._current_microplans
+                )
+            if parsed is not None and (
+                not use_56 or part.batch.timeline.get("narrativeRunActive", True)
+            ):
                 order = event.source_order
                 key = (
                     (int(order.fanout_stream_sequence), int(order.source_ordinal))
                     if order
                     else (self._reducer_sequence, index)
                 )
-                plan = Microplan.from_dict(raw)
-                self._microplans[key] = plan
-                self._current_microplans[(plan.session_id, plan.correlation_id)] = plan
+                self._microplans[key] = parsed
+                self._current_microplans[(parsed.session_id, parsed.correlation_id)] = parsed
         while len(self._current_microplans) > 128:
             self._current_microplans.pop(next(iter(self._current_microplans)))
         timeline = part.batch.timeline
@@ -1610,6 +1745,11 @@ class NarrativeRuntime:
             at_mono_ms=at_mono_ms,
         )
         self._decision_ring.append(entry)
+        if self._on_trace is not None:
+            try:
+                self._on_trace("director_decision", dict(entry))
+            except Exception:
+                logger.warning("Commentary decision trace failed")
         if decision.selected is not None and decision.speech == "speak":
             effects.append("director_selected")
             self._director_selected_beat_id = decision.selected.beat_id
@@ -1683,7 +1823,8 @@ class NarrativeRuntime:
         effects.append("effect:cancel_realization_deadline")
         self._release_opportunity_attempt(effects)
         self._invalidate_episode(effects)
-        self._note_director_failure(effects)
+        if not self._director_56_enabled():
+            self._note_director_failure(effects)
 
     def _request_speech_cancel(self, effects: list[str], *, reason: str) -> None:
         if self._lane not in {"committed", "speaking"}:
@@ -1732,6 +1873,9 @@ class NarrativeRuntime:
             self._realization.update(self._selected_microplan.verify_payload())
         if self._realization_config_signature is not None:
             self._realization["configSignature"] = self._realization_config_signature()
+        if self._realization_wording_policy is not None:
+            # Application-owned policy frozen before IO, never from model output.
+            self._realization["wordingPolicy"] = self._realization_wording_policy()
         self._utterance = None
         if self._freshness_gate is not None:
             self._commit_token = self._default_commit_token()
@@ -1784,6 +1928,54 @@ class NarrativeRuntime:
             critical_conflict=False,
         )
 
+    def _run_director_56(self) -> bool:
+        if (
+            not self._director_56_enabled()
+            or self._story_director is None
+            or self._director_manual_seed
+        ):
+            self._memory.clear()
+            return False
+        signature = (
+            self._realization_config_signature() if self._realization_config_signature else None
+        )
+        if self._memory.signature != signature:
+            self._memory.clear()
+            self._memory.signature = signature
+        return self._narrative_run_active and self._runtime in {"ready", "degraded"}
+
+    def _choose_56(self, effects: list[str]) -> None:
+        now = int(time.monotonic() * 1000)
+        offer = self._memory.choose(self._current_microplans, now)
+        if self._lane == "building" and self._realization:
+            if (
+                self._selected_microplan
+                and self._microplan_is_current(self._realization, now_ms=now)
+                and self._memory.retain(self._selected_microplan, offer.plan if offer else None)
+            ):
+                effects.append("building_retained_current")
+                return
+            self._cancel_building(
+                effects, reason="replaced_precommit" if offer else "building_invalidated"
+            )
+        if not offer or self._director_world is None:
+            effects.append("director_no_current_offer")
+            return
+        if not self._memory.permit(offer.plan):
+            effects.append("planning_cycle_exhausted")
+            return
+        self._director_world = replace(
+            self._director_world,
+            now_ms=now,
+            lane="idle",
+            impulse=planning_impulse_for_lane("idle"),
+            incumbent_score=None,
+            incumbent_urgency=None,
+        )
+        self._director_candidates = (offer.candidate,)
+        self._microplans = {offer.candidate.candidate_order.key(): offer.plan}
+        self._dispatch_plan(effects, open_cycle_reason="current_story")
+
     def _on_context(self, command: NarrativeCommand) -> tuple[Disposition, list[str]]:
         part = command.context_part
         assert part is not None
@@ -1814,6 +2006,32 @@ class NarrativeRuntime:
             self._bump_deadline_generations(effects)
             self._cancel_building(effects, reason="building_cancelled")
             self._request_speech_cancel(effects, reason="speech_cancel_requested")
+        if self._director_56_enabled() and not self._director_manual_seed:
+            if not self._run_director_56():
+                self._cancel_building(effects, reason="director_disabled")
+                return "handled", effects
+            self._refresh_director_from_live(part, effects)
+            self._memory.observe(
+                part,
+                self._director_candidates,
+                self._microplans,
+                self._current_microplans,
+                int(time.monotonic() * 1000),
+            )
+            if not part.final_part:
+                return "handled", effects
+            self._memory.publication = None
+            if self._lane in {"committed", "speaking", "stopping"}:
+                if self._speech_source_kind == "narrative" and self._lane != "stopping":
+                    self._memory.remember_results()
+                else:
+                    self._memory.clear()
+                effects.append("truth_updated_without_barge_in")
+            elif self._memory.returning and not self.mailbox_empty():
+                self._memory.queue_challengers()
+            else:
+                self._choose_56(effects)
+            return "handled", effects
         if not part.planning_impulse:
             # Pure FactView is close/invalidate-only: cancel building and wait;
             # replan only when this same command carries a planning impulse.
@@ -1828,6 +2046,33 @@ class NarrativeRuntime:
         if self._lane == "stopping":
             effects.append("ignored_while_stopping")
             return "handled", effects
+        if (
+            self._lane == "building"
+            and not part.batch.has_timeline_transition
+            and self._realization is not None
+            and isinstance(self._realization.get("microplan"), dict)
+        ):
+            incumbent = Microplan.from_dict(self._realization["microplan"])
+            new_plans = [
+                Microplan.from_dict(raw)
+                for event in part.batch.events
+                if isinstance((raw := event.payload.get("microplan")), dict)
+            ]
+            if (
+                incumbent.beat_id == "HUNTING"
+                and len(new_plans) == len(part.batch.events)
+                and all(
+                    plan.beat_id == "HUNTING" and plan.actors == incumbent.actors
+                    for plan in new_plans
+                )
+                and self._microplan_is_current(
+                    self._realization, now_ms=int(command.enqueued_mono_ms)
+                )
+            ):
+                # A new detector episode for the same named pair does not
+                # invalidate the still-current spoken facts in flight.
+                effects.append("building_retained_same_battle")
+                return "handled", effects
         open_reason: str | None = None
         if self._lane == "building":
             self._cancel_building(effects, reason="replaced_precommit")
@@ -1950,6 +2195,15 @@ class NarrativeRuntime:
             return "ignored_stale_or_inapplicable", ["stale_silence_generation"]
         self._silence_generation = generation
         effects = ["silence_armed"]
+        if self._on_silence_due is not None:
+            if (
+                self._lane == "idle"
+                and self._runtime in {"ready", "degraded"}
+                and self._narrative_run_active
+            ):
+                effects.append("effect:request_silence_fact")
+            self._rearm_silence_deadline(effects)
+            return "handled", effects
         if self._lane == "idle" and self._runtime in {"ready", "degraded"}:
             open_reason: str | None = None
             if self._plans_in_cycle == 0:
@@ -1957,6 +2211,10 @@ class NarrativeRuntime:
             elif self._plans_in_cycle >= MAX_PLANS_PER_CYCLE:
                 open_reason = "silence_after_exhausted"
             self._dispatch_plan(effects, open_cycle_reason=open_reason)
+            if self._lane == "idle":
+                # No eligible fresh fact: check again later instead of leaving
+                # the watchdog permanently disarmed after its first expiry.
+                self._rearm_silence_deadline(effects)
         return "handled", effects
 
     def _on_validity(self, command: NarrativeCommand) -> tuple[Disposition, list[str]]:
@@ -2124,6 +2382,12 @@ class NarrativeRuntime:
             actor_bindings=tuple(bindings),
             required_actors=frozenset(required),
             allowed_sentences=allowed_sentences,
+            experimental_free_wording=(
+                isinstance(self._realization, dict)
+                and isinstance(self._realization.get("microplan"), dict)
+                and self._realization.get("wordingPolicy") == "experimental_free"
+                and command.payload.get("backend") == "qwen_compiled"
+            ),
             now_ms=int(command.enqueued_mono_ms),
             deadline_mono_ms=int(command.enqueued_mono_ms) + 60_000,
         )
@@ -2148,7 +2412,10 @@ class NarrativeRuntime:
         if command.payload.get("outcome") != "succeeded":
             return "ignored_stale_or_inapplicable", ["realization_outcome_mismatch"]
         assert self._realization is not None
-        if not self._microplan_is_current(self._realization, now_ms=int(command.enqueued_mono_ms)):
+        now_ms = int(command.enqueued_mono_ms)
+        if self._director_56_enabled():
+            now_ms = max(now_ms, int(time.monotonic() * 1000))
+        if not self._microplan_is_current(self._realization, now_ms=now_ms):
             effects: list[str] = []
             self._cancel_building(effects, reason="microplan_stale")
             return "handled", effects
@@ -2236,7 +2503,9 @@ class NarrativeRuntime:
                     self._invalidate_episode(effects)
                     self._note_director_failure(effects)
                     return "handled", effects
-                semantic_verdict = "accepted"
+                semantic_verdict = (
+                    "not_enforced" if intent.experimental_free_wording else "accepted"
+                )
         self._lane = "committed"
         self._utterance = {
             "utteranceId": f"utterance:{self._reducer_sequence}",
@@ -2286,10 +2555,18 @@ class NarrativeRuntime:
         self._realization = None
         self._commit_token = None
         self._lane = "idle"
-        effects = ["realization_failed", "effect:cancel_realization_deadline"]
+        # The frozen result DTO has only succeeded/failed/cancelled. A valid
+        # model skip uses the reserved internal command ID and leaves this
+        # planning opportunity silent without charging a director failure.
+        model_skip = str(command.command_id).startswith("effect:rz-skip:")
+        effects = [
+            "realization_skipped" if model_skip else "realization_failed",
+            "effect:cancel_realization_deadline",
+        ]
         self._release_opportunity_attempt(effects)
         self._invalidate_episode(effects)
-        self._note_director_failure(effects)
+        if not model_skip:
+            self._note_director_failure(effects)
         return "handled", effects
 
     def _on_realization_deadline(self, command: NarrativeCommand) -> tuple[Disposition, list[str]]:
@@ -2367,6 +2644,7 @@ class NarrativeRuntime:
             "SPEECH_INTERRUPTED": "interrupted",
             "SPEECH_FAILED": "failed",
         }.get(str(command.kind), "failed")
+        completed_accepted = self._lane == "speaking" and command.kind == "SPEECH_COMPLETED"
         source_kind = self._speech_source_kind
         director_policy = self._terminal_director_policy
         self._retain_speech_terminal(
@@ -2396,6 +2674,16 @@ class NarrativeRuntime:
             self._resolve_episode(effects)
         elif source_kind == "narrative":
             self._invalidate_episode(effects)
+        if (
+            completed_accepted
+            and may_reenter_director
+            and self._memory.pending
+            and self._run_director_56()
+        ):
+            self._memory.returning = True
+            effects.append("director_result_due")
+        else:
+            self._memory.pending.clear()
         return "handled", effects
 
     def _on_speech_deadline(self, command: NarrativeCommand) -> tuple[Disposition, list[str]]:
@@ -2404,6 +2692,7 @@ class NarrativeRuntime:
         if self._lane not in {"committed", "speaking", "stopping"}:
             return "ignored_stale_or_inapplicable", ["lane_inapplicable"]
         if self._lane in {"committed", "speaking"}:
+            self._memory.clear()
             self._pending_tts_timeout_reason = (
                 "tts_start_timeout"
                 if self._speech_deadline_stage == "start"
