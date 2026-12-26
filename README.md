@@ -172,9 +172,11 @@ stav „nedostupné“ nepopisuje jinou běžící instanci služby.
 
 ### Race overlay (OBS Browser Source)
 
-- Pro plný Pit Wall V4 včetně scény VR použij v OBS Browser Source adresu `http://127.0.0.1:17321/overlay` a rozlišení 1920×1080. Pozadí je průhledné. Při odpojení iRacingu zmizí karty a SYSINFO zůstane viditelné.
-- Při načtení V4 se přeskočí staré karty z HTTP `activeEvents`. Platné příběhy obnoví zpráva `STATE_SNAPSHOT` přes WebSocket.
-- V návrhu PR #393 zobrazí `http://127.0.0.1:17321/overlay?view=sysinfo` pouze SYSINFO. Volba platí jen pro daný zdroj a neovlivní komentář. Po aktualizaci obnov ve vlastnostech zdroje mezipaměť přes **Refresh cache of current page**. Viz [společný test grafiky a komentáře ve VR](docs/dokumentace/inflight/README.md#test-ve-vr).
+V OBS Browser Source ponech i pro scénu VR adresu `http://127.0.0.1:17321/overlay` a rozlišení 1920×1080. Pozadí je průhledné. Po změně INI načti konfiguraci přes `POST /config/reload` a ve vlastnostech zdroje použij **Refresh cache of current page**.
+
+- **Buchtanen Broadcast V5** podle storyboardu 5.1 je v návrhu PR #393 volitelný. Zobrazuje jedno hlavní hlášení a společnou tabulku souboje s pozicemi a odstupy. [Postup pro test ve VR s komentářem](docs/dokumentace/inflight/README.md#test-ve-vr) zapíná V5 a stručné SYSINFO v samostatném profilu.
+- **Pit Wall V4** zůstává dostupný při `v5_renderer = false` a zapnutých volbách V4. Při načtení V4 obnoví platné příběhy zpráva `STATE_SNAPSHOT` přes WebSocket. Staré karty z HTTP `activeEvents` se přeskočí. Po odpojení iRacingu zůstane SYSINFO.
+- **Samostatné SYSINFO** zobrazíš na `http://127.0.0.1:17321/overlay?view=sysinfo`. Ve V5 se zobrazí úplná diagnostika. [Volby zdroje](API.md#get-overlay) neovlivní komentář.
 - **Dry test**: `http://127.0.0.1:17321/overlay/demo` — tmavé jeviště, **V4** cyklický scénář HUD (~28&nbsp;s loop) bez OBS/iRacing; v UI lze přepnout na legacy V3
 - **Časy na HUD**: iRSDK posílá sekundy (invalid často `-1`). Overlay je formátuje jako iRacing F3 / SimHub (`m:ss.fff`, delta `+0.318`). WS `metrics` zůstávají čísla.
 - **Session tape**: při PRACTICE/QUALIFY/RACE zapisuje JSONL do `recordings/`; SDK `Warmup` se pro overlay/tape bere jako PRACTICE, původní SDK typ zůstává v diagnostice. `t_stream` = VOD, `t_session` / `t_green` = iRacing, `t_mono` = replay delay. Vypnutí: `[overlay] session_tape = false`. Replay: `irswitchd --config config\config.ini --replay recordings\overlay-….jsonl`

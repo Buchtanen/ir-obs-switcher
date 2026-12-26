@@ -28,6 +28,14 @@ def test_overlay_asset_ver_lockstep() -> None:
     index_vers = _QV_RE.findall(index)
     assert index_vers, "index.html has no ?v="
     assert set(index_vers) == {ver}, f"index.html ?v= {index_vers} != {ver}"
+    for asset in (
+        OVERLAY / "broadcast-v5.html",
+        OVERLAY / "js" / "broadcast-v5.js",
+        OVERLAY / "js" / "broadcast-model.js",
+        OVERLAY / "css" / "broadcast-v5.css",
+        OVERLAY_JS,
+    ):
+        assert set(_QV_RE.findall(asset.read_text(encoding="utf-8"))) == {ver}, asset.name
 
     demo = DEMO_V4.read_text(encoding="utf-8")
     demo_vers = _QV_RE.findall(demo)

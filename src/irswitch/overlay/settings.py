@@ -214,6 +214,8 @@ class OverlaySettings:
     debug: bool = False
     language: str = "en"
     v4: OverlayV4Settings = field(default_factory=OverlayV4Settings)
+    v5_renderer: bool = False
+    v5_sysinfo: str = "off"
     tape: OverlayTapeSettings = field(default_factory=OverlayTapeSettings)
     event_engine: EventEngineFeatureSettings = field(default_factory=EventEngineFeatureSettings)
     commentary: CommentarySettings = field(default_factory=CommentarySettings)

@@ -99,6 +99,24 @@ def name_for_car_idx(names: Sequence[str | None], car_idx: int | None) -> str | 
     return value if value else None
 
 
+def player_display_labels(
+    driver_info: object, player_idx: int | None
+) -> tuple[str | None, str | None, str | None]:
+    """Only public HUD labels, never an entire driver row or a numeric class ID."""
+    if player_idx is not None and player_idx >= 0:
+        for row in _drivers_list(driver_info):
+            if not isinstance(row, Mapping) or row.get("CarIdx") != player_idx:
+                continue
+            number = row.get("CarNumber")
+            group = row.get("CarClassShortName")
+            return (
+                speakable_driver_name(row),
+                (_clean(number) or None) if isinstance(number, (str, int)) else None,
+                (_clean(group) or None) if isinstance(group, str) else None,
+            )
+    return None, None, None
+
+
 def _drivers_list(driver_info: object) -> Sequence[object]:
     if driver_info is None:
         return ()

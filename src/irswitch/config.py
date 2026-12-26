@@ -493,6 +493,7 @@ def _load_overlay_settings(parser: configparser.ConfigParser) -> OverlaySettings
         _get_str(parser, "overlay", "language", defaults.language)
     )
 
+    sysinfo = _get_str(parser, "overlay", "v5_sysinfo", defaults.v5_sysinfo).lower()
     v4 = OverlayV4Settings(
         assets=_get_bool(parser, "overlay", "v4_assets", defaults.v4.assets),
         renderer=_get_bool(parser, "overlay", "v4_renderer", defaults.v4.renderer),
@@ -732,6 +733,8 @@ def _load_overlay_settings(parser: configparser.ConfigParser) -> OverlaySettings
         debug=_get_bool(parser, "overlay", "debug", defaults.debug),
         language=language,
         v4=v4,
+        v5_renderer=_get_bool(parser, "overlay", "v5_renderer", defaults.v5_renderer),
+        v5_sysinfo=sysinfo if sysinfo in {"off", "compact", "full"} else defaults.v5_sysinfo,
         tape=tape,
         event_engine=event_engine,
         commentary=commentary,

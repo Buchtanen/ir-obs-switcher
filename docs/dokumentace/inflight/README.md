@@ -31,14 +31,13 @@ Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro b�
 
 ### Test ve VR
 
-Pro společný test v návrhu PR #393 zachovej výše uvedené nastavení vzdáleného modelu včetně `director_56 = true`. Po kontrole výstupů změň v `[commentary.llm]` režim na `mode = live`. Před startem služby ověř i následující hodnoty ve stávajících sekcích INI. Pro světlý Pit Wall lze zvolit `pit_wall_light`.
+**Buchtanen Broadcast V5** podle storyboardu 5.1 je v návrhu PR #393 samostatný volitelný renderer. Pro společný test grafiky a hlasu uprav stávající sekce v odděleném profilu pro VR. Zachovej výše uvedené nastavení vzdáleného modelu včetně `director_56 = true`. Po kontrole výstupů změň v `[commentary.llm]` režim na `mode = live`.
 
 ```ini
 [overlay]
 enabled = true
-theme = pit_wall_dark
-v4_assets = true
-v4_renderer = true
+v5_renderer = true
+v5_sysinfo = compact
 
 [event_engine]
 v2_payload = true
@@ -52,9 +51,24 @@ backend = supertonic
 
 Pro zkoušku bez iRacingu používá `--mock` v umělé telemetrii fiktivního jezdce jménem Morgan. Skutečný seznam jezdců se do ní nepřenáší. Použij [samostatný testovací profil](../../../README.md#race-overlay-obs-browser-source). Podle nastavení může služba i při `--mock` volat LLM, přehrát hlas přes TTS a ovládat OBS.
 
-1. Ve scéně VR nastav OBS Browser Source na `http://127.0.0.1:17321/overlay` s rozlišením 1920×1080. Po aktualizaci použij **Refresh cache of current page**. Číslo `1.2.21` v adresách JS a CSS slouží jen k obnově mezipaměti. Při startu V4 přeskočí staré karty z HTTP `activeEvents` a obnoví platné příběhy ze zprávy `STATE_SNAPSHOT` na `/ws/overlay`.
-2. Po připojení iRacingu ověř v náhledu kartu závodní události a SYSINFO. Při odpojení zůstane SYSINFO. Volitelná adresa `/overlay?view=sysinfo` skryje karty i během jízdy a ponechá komentář v chodu.
-3. V [diagnostice komentáře](../../../API.md#get-apicommentaryruntime) zkontroluj stav konfigurace a hlasu. V krátké nahrávce OBS ověř, že v obraze zůstává plný HUD a ve zvukové stopě je slyšet Supertonic. Samotné přijetí věty k přehrání slyšitelnost nepotvrzuje.
+1. Po změně INI načti konfiguraci přes `POST /config/reload`. Ve scéně VR ponech OBS Browser Source na `http://127.0.0.1:17321/overlay` s rozlišením 1920×1080 a použij **Refresh cache of current page**. Přípona `?v=1.2.22` v adresách JS a CSS slouží jen k obnově mezipaměti.
+2. V červené hlavičce zkontroluj podle dostupnosti třídu, trať, fázi a kolo. V5 zobrazuje jedno hlavní hlášení a při souboji společnou tabulku s pozicemi a odstupy. Grafika čerpá z telemetrie a událostí na `/ws/overlay` včetně `STATE_SNAPSHOT`. Funguje i bez LLM.
+3. V [diagnostice komentáře](../../../API.md#get-apicommentaryruntime) zkontroluj stav konfigurace a hlasu. V krátké nahrávce ověř, že je současně vidět grafika a slyšet Supertonic. Samotné přijetí věty k přehrání slyšitelnost nepotvrzuje.
+
+**Návrat k Pit Wall V4.** V témže profilu ponech `v2_payload = true` a uprav následující volby. Pro světlý Pit Wall lze zvolit `pit_wall_light`. Znovu načti konfiguraci a obnov zdroj.
+
+```ini
+[overlay]
+enabled = true
+theme = pit_wall_dark
+v4_assets = true
+v4_renderer = true
+v5_renderer = false
+```
+
+Při startu V4 přeskočí staré karty z HTTP `activeEvents` a obnoví platné příběhy ze zprávy `STATE_SNAPSHOT`. Při odpojení iRacingu zůstane SYSINFO. Pro porovnání obou rendererů nebo zobrazení samostatného SYSINFO použij [parametry zdroje](../../../API.md#get-overlay). Výběr grafiky neovlivní komentář.
+
+Ve zdrojích pod `src/irswitch/` doplňuje `race/pipeline.py` údaje o trati a jezdci. Modul `overlay/http.py` vybírá stránku `web/overlay/broadcast-v5.html` a připravuje [úvodní data pro V5](../../../API.md#get-apioverlaysnapshot).
 
 Při startu a po načtení změn INI předává `config_reload.py` přes `race/runtime.py` a `events/narrative_shadow_consumer.py` režii ověřený stav konfigurace se skrytými citlivými údaji. Při neplatné aktualizaci režie přestane připravovat nové věty a nepřehraje ani opožděnou odpověď modelu. Po opravě zopakuj `POST /config/reload`. Nastavením `[commentary] enabled = false` zabráníš zahájení nové automatické řeči.
 

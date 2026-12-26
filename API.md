@@ -913,9 +913,16 @@ Envelope:
 
 ### GET /overlay
 
-OBS Browser Source má průhledné pozadí a rozměry 1920×1080. `/overlay` zobrazuje plný HUD včetně karet. Při `race.connected = false` zůstává v živém zdroji pouze SYSINFO. Ukázky `demo`, `golden` a `preview` fungují i bez připojení k iRacingu.
+OBS Browser Source má průhledné pozadí a rozměry 1920×1080. V návrhu PR #393 zvolí `/overlay` při `[overlay] v5_renderer = true` Buchtanen Broadcast V5 i se zapnutou V4. Jinak platí dosavadní volba rendereru. Ukázky `demo`, `golden` a `preview` používají původní vykreslení.
 
-V návrhu PR #393 skryje `GET /overlay?view=sysinfo` všechny prvky kromě SYSINFO jen v daném zdroji. Parametr nemění sběr telemetrie, zprávy na `/ws/overlay` ani automatický komentář.
+| Adresa živého zdroje | Zobrazení |
+| --- | --- |
+| `/overlay?renderer=v5` | Vynutí V5 pro tento zdroj. |
+| `/overlay?renderer=v4` | Umožní návrat k zapnuté V4 i při aktivní V5. |
+| `/overlay?renderer=v5&sysinfo=compact` | Přepíše `v5_sysinfo` pro tento zdroj. V5 přijímá `off`, `compact` a `full`. |
+| `/overlay?view=sysinfo` | Zobrazí pouze SYSINFO. Ve V5 vždy zobrazí úplnou diagnostiku i při `v5_sysinfo = off`. |
+
+Parametry zdroje nemění sběr telemetrie, zprávy na `/ws/overlay` ani automatický komentář.
 
 ### GET /overlay/debug
 
@@ -1311,7 +1318,7 @@ Config: `commentary.decision_log_size` (default 32). Live readiness matrix: [doc
 
 ### WS /ws/overlay
 
-Po connectu okamžitý `snapshot` včetně `theme` a `assets` (relativní cesty pod `/overlay/web/`). State se coalescuje, eventy jdou hned. Reconnect backoff 1/2/5/10 s řeší frontend.
+Po připojení přijde [úvodní snapshot](#get-apioverlaysnapshot) včetně `theme` a `assets` (relativní cesty pod `/overlay/web/`). V5 využívá stávající zprávy a po připojení obnovuje platné příběhy ze `STATE_SNAPSHOT.activeStories`. Aktualizace stavu se slučují, události odcházejí hned. Frontend opakuje připojení po 1, 2, 5 a 10 sekundách.
 
 Ikony se stavovou barvou (`currentColor`) se na HUD kreslí přes CSS `mask-image`, ne jako `<img>`.
 
@@ -1408,7 +1415,7 @@ Event, který může sdílet commentary a overlay lifecycle, nese objekt `miniSt
 }
 ```
 
-Frontend (`overlay.js`) promítá změny ze snapshotů průběžně. Karta řízená životním cyklem příběhu nepoužívá běžný časovač `minHoldMs`/`maxHoldMs`. Ostatní karty zachovávají původní chování. Při `race.connected = false` přidá frontend `html.overlay-idle` a skryje karty. SYSINFO zůstane viditelné.
+Frontend (`overlay.js`) promítá změny ze snapshotů průběžně. Karta řízená životním cyklem příběhu nepoužívá běžný časovač `minHoldMs`/`maxHoldMs`. Ostatní karty zachovávají původní chování. Při `race.connected = false` přidá frontend `html.overlay-idle` a skryje karty. Ve V4 zůstane SYSINFO viditelné.
 
 ### Overlay session tape (JSONL)
 
@@ -1449,6 +1456,10 @@ Související flagy: viz [CONFIG.md](CONFIG.md) — `[event_engine]` (`v2_payloa
 ### GET /api/overlay/snapshot
 
 JSON snapshot + `theme` + `assets` (stejný payload jako první WS zpráva). Chybějící soubor je `null`, overlay spadne na CSS desku.
+
+V návrhu PR #393 obsahují HTTP snapshot i úvodní zpráva WebSocketu objekt `v5` pro spuštění rendereru. Pole `renderer` a `sysinfo` odpovídají volbám `v5_renderer` a `v5_sysinfo` v INI i při změně zobrazení přes URL. Pole `language` a `copyCatalog` dodávají jazyk a texty HUD. Při zapnuté V5 a platné konfiguraci komentáře může `driverLabel` obsahovat přezdívku z `[commentary] driver_nickname`. Jinak je prázdné.
+
+Objekt `race` může podle dostupnosti obsahovat také `track_name`, `class_name`, `car_number`, `player_name` a `total_laps`. Číslo vozu je text, který zachovává počáteční nuly.
 
 ### POST /overlay/debug/emit
 

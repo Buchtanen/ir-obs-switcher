@@ -158,6 +158,11 @@ class RaceState:
     run_epoch: int = 0
     green_session_time: float | None = None
     green_lap_completed: int | None = None
+    track_name: str | None = None
+    class_name: str | None = None
+    car_number: str | None = None
+    player_name: str | None = None
+    total_laps: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = _asdict(self)

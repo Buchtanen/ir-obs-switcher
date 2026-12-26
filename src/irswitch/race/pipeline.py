@@ -19,11 +19,13 @@ from irswitch.events.stream import (
     freeze_accepted_event,
     freeze_context,
 )
+from irswitch.iracing.drivers import player_display_labels
 from irswitch.iracing.sdk_units import (
     as_elapsed_seconds,
     as_session_laps_remain,
     as_session_time_remain,
 )
+from irswitch.iracing.session_context import track_display_name
 from irswitch.overlay.models import BioState, RaceState
 from irswitch.race.ministory import MiniStoryRegistry
 from irswitch.race.story import StoryContext
@@ -262,6 +264,18 @@ def build_context_payload(
     story_payload["grid_story"] = grid_story
     story_payload["run_epoch"] = race.run_epoch
     situation = build_situation_payload(race, telemetry_data, captured_monotonic_ms)
+    race_payload = race.to_dict()
+    if race.connected and telemetry_data:
+        name, number, group = player_display_labels(
+            telemetry_data.get("DriverInfo"), race.player_car_idx
+        )
+        race_payload.update(
+            track_name=track_display_name(telemetry_data.get("WeekendInfo")),
+            total_laps=situation["total_laps"],
+            player_name=name,
+            car_number=number,
+            class_name=group,
+        )
     system_payload = _jsonable(system.to_dict()) if system is not None else {}
     hud_payload = {
         "active_events": list((hud or {}).get("active_events") or []),
@@ -280,7 +294,7 @@ def build_context_payload(
             "track_id": race.track_id,
             "run_epoch": race.run_epoch,
         },
-        "race": _jsonable(race.to_dict()),
+        "race": _jsonable(race_payload),
         "bio": {
             "status": bio.status,
             "connected": bio.connected,

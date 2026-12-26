@@ -1,0 +1,133 @@
+/* Buchtanen Broadcast V5, 1920 × 1080 stage from the 5.1 storyboard. */
+@font-face {
+  font-family: Race;
+  src: url("../fonts/BarlowCondensed-Bold.ttf?v=1.2.22") format("truetype");
+  font-display: swap;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+#broadcast {
+  --ink: rgba(11, 15, 21, .94);
+  --red: #ef233c;
+  position: absolute;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: top left;
+  font: 32px Race, "Arial Narrow", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+strong, b { font-weight: normal; }
+.box, #tech { position: absolute; background: var(--ink); box-shadow: 0 3px 14px #0004; }
+.top {
+  left: 48px;
+  top: 42px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding-right: 26px;
+  max-width: 1330px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 13px) 100%, 0 100%);
+  text-transform: uppercase;
+}
+.top b {
+  background: var(--red);
+  font-size: 40px;
+  line-height: 68px;
+  text-align: center;
+  min-width: 102px;
+  max-width: 352px;
+  padding: 0 31px 0 16px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
+}
+.top b, #track, .row div, .flash strong, .flash div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#track { min-width: 0; max-width: 650px; }
+.top b, #phase, #lap { flex-shrink: 0; }
+#track:not([hidden]) + #phase, #lap {
+  border-left: 2px solid #49515c;
+  padding-left: 20px;
+  line-height: 31px;
+}
+#lap span, .row span { color: #bdc6d0; }
+#lap span { margin-right: 18px; }
+.tower {
+  left: 48px;
+  bottom: 52px;
+  width: 426px;
+  border-left: 5px solid var(--red);
+  animation: rise .2s ease-out;
+}
+#battle {
+  font: bold 20px Arial, sans-serif;
+  letter-spacing: 2px;
+  padding: 12px 18px;
+  color: #d9e0e7;
+  border-bottom: 1px solid #41454d;
+}
+.row {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 0 18px;
+  height: 56px;
+  border-bottom: 1px solid #ffffff20;
+}
+.row div { padding-right: 10px; }
+.row span { font-size: 29px; }
+.row strong { font-size: 34px; }
+.row.hero { background: #f7f8fb; color: #101419; height: 66px; font-size: 36px; }
+.hero strong { font-size: 26px; color: #434a52; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.hero.wide { grid-template-columns: 92px minmax(0, 1fr) auto; }
+#behind, #ahead, #battle { animation: rise .2s ease-out; }
+.flash {
+  --tone: #fff;
+  right: 48px;
+  bottom: 52px;
+  padding: 15px 24px;
+  border-left: 6px solid var(--tone);
+  min-width: 345px;
+  max-width: 600px;
+  animation: enter .18s ease-out;
+}
+.flash[data-tone="green"] { --tone: #73f2bc; }
+.flash[data-tone="yellow"] { --tone: #ffd16a; }
+.flash[data-tone="purple"] { --tone: #d1afff; }
+.flash[data-tone="red"] { --tone: #ff6575; }
+.flash div { color: var(--tone); font: bold 23px Arial, sans-serif; letter-spacing: 1px; }
+.flash strong { display: inline-block; font-size: 44px; margin-right: 22px; max-width: 100%; vertical-align: baseline; }
+.flash span { font-size: 26px; vertical-align: 7px; }
+#tech {
+  bottom: 52px;
+  right: 48px;
+  border-right: 5px solid var(--red);
+  display: flex;
+  align-items: center;
+  height: 68px;
+}
+#tech div { padding: 0 17px; }
+#tech div + div { border-left: 1px solid #41454d; }
+#tech small { display: block; color: #bdc6d0; font: bold 13px Arial, sans-serif; letter-spacing: 1.5px; }
+#tech strong { display: block; font-size: 27px; line-height: 30px; }
+#tech .pulse strong { color: #ff6575; }
+#tech[data-mode="full"] {
+  bottom: 0;
+  left: 0;
+  right: 0;
+  justify-content: space-evenly;
+  border-right: 0;
+  border-top: 3px solid var(--red);
+}
+#broadcast.full .tower, #broadcast.full .flash { bottom: 100px; }
+#broadcast.compact .flash { bottom: 136px; }
+@keyframes rise { from { transform: translateY(14px); opacity: 0; } }
+@keyframes enter { from { transform: translateX(26px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }

@@ -143,6 +143,8 @@ LIVE_CONFIG_KEYS: frozenset[str] = frozenset(
         "overlay.language",
         "overlay.v4_assets",
         "overlay.v4_renderer",
+        "overlay.v5_renderer",
+        "overlay.v5_sysinfo",
         "overlay.session_tape",
         "event_engine.v2_payload",
         "event_engine.practice",
