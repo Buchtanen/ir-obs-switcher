@@ -61,7 +61,12 @@ from irswitch.iracing.sectors import resolve_sector_points_from_pcts
 from irswitch.iracing.session_context import extract_session_context
 from irswitch.overlay.bus import OverlayBus
 from irswitch.overlay.consumer import OverlayConsumer
-from irswitch.overlay.mock import mock_bio_state, mock_race_state, mock_system_state
+from irswitch.overlay.mock import (
+    mock_bio_state,
+    mock_player_snapshot,
+    mock_race_state,
+    mock_system_state,
+)
 from irswitch.overlay.models import BioState, RaceState, SystemState, TelemetrySnapshot
 from irswitch.overlay.session import (
     SessionCoordinator,
@@ -855,6 +860,8 @@ class RaceRuntime:
 
     def _session_brief_data(self) -> dict[str, object] | None:
         """Raw SessionInfo/telemetry mapping for H1/H2/H3 extractors."""
+        if self.mode == "mock":
+            return None
         reader = self._reader
         getter = getattr(reader, "last_telemetry_data", None)
         if not callable(getter):
@@ -1303,6 +1310,8 @@ class RaceRuntime:
                 self.session.session_key, state.session_time, now=now, connected=state.connected
             )
             state = self.run_clock.apply(state)
+            self._last_snapshot = mock_player_snapshot(state)
+            self._observe_race_story(self._last_snapshot, state, now)
         else:
             snap = await self._read_telemetry()
             self._remember_weekend_track()

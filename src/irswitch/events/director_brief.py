@@ -83,7 +83,7 @@ def build_brief(plan: Microplan) -> Brief:
                 )
                 for qualifier in ("", "just ")
             )
-        elif kind == "APPROACH":
+        elif kind in {"APPROACH", "HUNTING"}:
             choices += (f"{subject} is closing in on {target}.",)
         elif kind == "HUNTED":
             choices += (

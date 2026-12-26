@@ -371,6 +371,33 @@ async def test_runtime_reset_and_config_reach_both_consumers() -> None:
 
 
 @pytest.mark.asyncio
+async def test_mock_can_supply_a_named_player_for_commentary_without_live_roster() -> None:
+    from irswitch.events.commentary_microplan import plan_from_accepted
+
+    runtime, _holder = _runtime()
+    watch = runtime._event_fanout.subscribe("mock-test")
+    await runtime._tick_race()
+    envelope = make_envelope(
+        event_type="FIELD_FACT",
+        phase="RESULT",
+        mode="RACE",
+        monotonic_ms=int(time.monotonic() * 1000),
+        metrics={"fact": "position", "position": 5},
+    )
+    runtime._pending_stream_records.append(AcceptedRecord(envelope, "voice_test"))
+    await runtime._tick_race()
+    plan = next(
+        plan_from_accepted(event, batch)
+        for batch in await _drain(watch)
+        if isinstance(batch, FrozenAcceptedEventBatch)
+        for event in batch.events
+        if event.source == "voice_test"
+    )
+    assert plan is not None
+    assert plan.subject == "Morgan"
+
+
+@pytest.mark.asyncio
 async def test_runtime_mock_tick_applies_hud_only_through_overlay_consumer() -> None:
     runtime, _holder = _runtime()
     await runtime._tick_race()

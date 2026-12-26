@@ -8,6 +8,10 @@ Větev `feat/director-5-6` navazuje na [návrh 5.5](../../v2.0.0/director-5-5.md
 
 Volba `[commentary.llm] director_56 = true` mění výběr řeči i bez generování modelem. Režie porovnává způsobilé podklady M2 s rozpracovanou přípravou. Přednost mají dojezd, vlajky a incidenty, poté změna pozice, živý souboj a běžné kolo. Opakování téhož útoku nemá rušit platnou přípravu. Změnu pozice lze hlásit jen v režimu události `RACE`. Pokud právě zní automatická řeč, režie po jejím dokončení znovu posoudí poslední platný výsledek. Odklad neprodlužuje platnost.
 
+Pokud se v témže souboji dvojice jezdců (`HUNTING`, fáze `ACTIVE`, `UPDATE` nebo `COMPACT`) změní odstup, režie jednou nahradí rozpracovanou větu s číslem popisem ověřeného přibližování. Další potvrzení stejného trendu neprodlouží platnost věty a staré číslo nezazní, zatímco HUD dál ukazuje aktuální odstup.
+
+Jakmile přehrávač přijme větu o přibližování bez čísla, další průběžné aktualizace stejné dvojice do konce původní platnosti nevyvolají nový požadavek na komentář. Změnu soupeře nebo ukončení souboje zpracuje režie ihned.
+
 ### Formulace
 
 Pro generování A/B/C použij funkční vzdálené připojení podle [návodu k modelu](../../v2.0.0/remote-commentary-microplan.md). V existující sekci uprav následující klíče a zachovej nastavení HTTPS adresy, modelu a proměnné s klíčem.
@@ -46,7 +50,9 @@ enabled = true
 backend = supertonic
 ```
 
-1. Ve scéně VR nastav OBS Browser Source na `http://127.0.0.1:17321/overlay` s rozlišením 1920×1080. Po aktualizaci použij **Refresh cache of current page**. Číslo `1.2.20` v adresách JS a CSS slouží jen k obnově mezipaměti.
+Pro zkoušku bez iRacingu používá `--mock` v umělé telemetrii fiktivního jezdce jménem Morgan. Skutečný seznam jezdců se do ní nepřenáší. Použij [samostatný testovací profil](../../../README.md#race-overlay-obs-browser-source). Podle nastavení může služba i při `--mock` volat LLM, přehrát hlas přes TTS a ovládat OBS.
+
+1. Ve scéně VR nastav OBS Browser Source na `http://127.0.0.1:17321/overlay` s rozlišením 1920×1080. Po aktualizaci použij **Refresh cache of current page**. Číslo `1.2.21` v adresách JS a CSS slouží jen k obnově mezipaměti. Při startu V4 přeskočí staré karty z HTTP `activeEvents` a obnoví platné příběhy ze zprávy `STATE_SNAPSHOT` na `/ws/overlay`.
 2. Po připojení iRacingu ověř v náhledu kartu závodní události a SYSINFO. Při odpojení zůstane SYSINFO. Volitelná adresa `/overlay?view=sysinfo` skryje karty i během jízdy a ponechá komentář v chodu.
 3. V [diagnostice komentáře](../../../API.md#get-apicommentaryruntime) zkontroluj stav konfigurace a hlasu. V krátké nahrávce OBS ověř, že v obraze zůstává plný HUD a ve zvukové stopě je slyšet Supertonic. Samotné přijetí věty k přehrání slyšitelnost nepotvrzuje.
 

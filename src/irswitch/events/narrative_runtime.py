@@ -25,7 +25,7 @@ from irswitch.contracts.context import ContextBatchPart
 from irswitch.contracts.runtime_catalog import load_runtime_catalog as load_narrative_catalog
 from irswitch.events.commentary_microplan import Microplan, digest
 from irswitch.events.detector_bank import DetectorBank
-from irswitch.events.director_memory import BATTLES, POSITIONS, DirectorMemory
+from irswitch.events.director_memory import BATTLES, POSITIONS, DirectorMemory, update_battle
 from irswitch.events.episode_registry import EpisodeIntent, EpisodeRegistry
 from irswitch.events.exposure_store import ExposureIntent, ExposureStore
 from irswitch.events.freshness_commit import (
@@ -1432,14 +1432,10 @@ class NarrativeRuntime:
                 and previous
                 and parsed
                 and previous.beat_id in BATTLES
-                and previous.beat_id == parsed.beat_id
-                and previous.actors == parsed.actors
-                and previous.input_fields == parsed.input_fields
-                and previous.allowed == parsed.allowed
                 and self._lane == "building"
                 and previous == self._selected_microplan
             ):
-                parsed = previous
+                parsed = update_battle(previous, parsed, phase=str(identity.get("phase")))
             if use_56 and identity.get("eventType") in POSITIONS:
                 old = self._memory.positions.get(str(identity["subject"]))
                 if (
@@ -2608,8 +2604,12 @@ class NarrativeRuntime:
             return "ignored_stale_or_inapplicable", ["stale_playback_token"]
         if self._lane == "committed":
             raw_plan = (self._utterance or {}).get("microplan")
-            if isinstance(raw_plan, dict) and self._on_microplan_spoken is not None:
-                self._on_microplan_spoken(Microplan.from_dict(raw_plan))
+            if isinstance(raw_plan, dict):
+                played = Microplan.from_dict(raw_plan)
+                if self._director_56_enabled() and played.beat_id == "HUNTING":
+                    self._memory.spoken_trend = None if played.input_fields else played
+                if self._on_microplan_spoken is not None:
+                    self._on_microplan_spoken(played)
             self._lane = "speaking"
             self._speech_deadline_stage = "playback"
             self._speech_accepted_at_mono_ms = int(command.enqueued_mono_ms)

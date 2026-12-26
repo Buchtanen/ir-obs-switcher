@@ -14,7 +14,22 @@ from irswitch.overlay.models import (
     PerformanceState,
     RaceState,
     SystemState,
+    TelemetrySnapshot,
 )
+
+
+def mock_player_snapshot(state: RaceState) -> TelemetrySnapshot:
+    """Provide an explicitly fictional roster for the mock commentary path."""
+    idx = state.player_car_idx
+    return TelemetrySnapshot(
+        connected=state.connected,
+        player_car_idx=idx,
+        car_idx_driver_name=(None,) * idx + ("Morgan",) if idx is not None else (),
+        subsession_id=state.subsession_id,
+        session_num=state.session_num,
+        track_id="mock",
+        session_time=state.session_time,
+    )
 
 
 def mock_race_state(elapsed: float) -> RaceState:

@@ -81,6 +81,13 @@ def test_overlay_js_blanks_live_hud_when_iracing_drops() -> None:
     assert 'classList.add("overlay-idle")' in html
 
 
+def test_v4_bootstrap_does_not_mount_legacy_cards_before_websocket_snapshot() -> None:
+    js = _overlay_js()
+    # The HTTP snapshot contains V3 activeEvents, even on a V4 server.
+    assert "applySnapshot(snap, { events: !demo && !useV4 })" in js
+    assert "applyStateSnapshot?.(msg.activeStories || [])" in js
+
+
 def test_demo_stage_defaults_to_v4_renderer() -> None:
     html = _demo_html()
     assert "renderer=v4" in html

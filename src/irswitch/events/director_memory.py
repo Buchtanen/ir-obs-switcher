@@ -11,6 +11,26 @@ from irswitch.events.story_director import DirectorCandidate
 POSITIONS = {"POSITION_GAINED", "POSITION_LOST"}
 BATTLES = {"HUNTING", "HUNTED", "SIDE_BY_SIDE", "ATTACK_RANGE", "APPROACH"}
 Current = dict[tuple[str, str], Microplan]
+PURSUIT_UPDATES = {"ACTIVE", "UPDATE", "COMPACT"}
+
+
+def update_battle(incumbent: Microplan, fresh: Microplan, *, phase: str) -> Microplan:
+    """Keep the original deadline only for facts the new observation still confirms."""
+    if incumbent.beat_id != fresh.beat_id or incumbent.actors != fresh.actors:
+        return fresh
+    if (
+        fresh.beat_id == "HUNTING"
+        and phase in PURSUIT_UPDATES
+        and incumbent.input_fields != fresh.input_fields
+        and tuple(key for key, _ in fresh.input_fields) == ("gap_seconds",)
+        and len(fresh.facts) == 2
+    ):
+        # A pursuit may update faster than a sentence can be prepared. Replace
+        # the numeric request once, retaining only the verified pursuit claim.
+        fresh = replace(fresh, facts=fresh.facts[:1], input_fields=(), allowed=(fresh.facts[0][1],))
+    if incumbent.input_fields == fresh.input_fields and incumbent.allowed == fresh.allowed:
+        return incumbent
+    return fresh
 
 
 def priority(plan: Microplan) -> int:
@@ -44,6 +64,7 @@ class DirectorMemory:
     signature: str | None = None
     positions: dict[str, Microplan] = field(default_factory=dict)
     attempts: dict[str, int] = field(default_factory=dict)
+    spoken_trend: Microplan | None = None
 
     def permit(self, plan: Microplan) -> bool:
         key = plan.digest
@@ -77,6 +98,7 @@ class DirectorMemory:
         return plan
 
     def clear(self) -> None:
+        self.spoken_trend = None
         self.positions.clear()
         self.attempts.clear()
         self.offers.clear()
@@ -99,6 +121,20 @@ class DirectorMemory:
         for event, candidate in zip(part.batch.events, candidates, strict=True):
             identity = event.payload.get("sourceIdentity", {})
             p = plans.get(candidate.candidate_order.key())
+            spoken = self.spoken_trend
+            if spoken and identity.get("correlationId") == spoken.correlation_id:
+                # Do not open a new numerical request on every telemetry tick
+                # immediately after playback. Never extend the original validity.
+                if (
+                    now < spoken.expires_ms
+                    and p
+                    and p.session_id == spoken.session_id
+                    and p.beat_id == spoken.beat_id
+                    and p.actors == spoken.actors
+                    and identity.get("phase") in PURSUIT_UPDATES
+                ):
+                    continue
+                self.spoken_trend = None
             if (
                 not p
                 or not p.actors

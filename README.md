@@ -173,6 +173,7 @@ stav „nedostupné“ nepopisuje jinou běžící instanci služby.
 ### Race overlay (OBS Browser Source)
 
 - Pro plný Pit Wall V4 včetně scény VR použij v OBS Browser Source adresu `http://127.0.0.1:17321/overlay` a rozlišení 1920×1080. Pozadí je průhledné. Při odpojení iRacingu zmizí karty a SYSINFO zůstane viditelné.
+- Při načtení V4 se přeskočí staré karty z HTTP `activeEvents`. Platné příběhy obnoví zpráva `STATE_SNAPSHOT` přes WebSocket.
 - V návrhu PR #393 zobrazí `http://127.0.0.1:17321/overlay?view=sysinfo` pouze SYSINFO. Volba platí jen pro daný zdroj a neovlivní komentář. Po aktualizaci obnov ve vlastnostech zdroje mezipaměť přes **Refresh cache of current page**. Viz [společný test grafiky a komentáře ve VR](docs/dokumentace/inflight/README.md#test-ve-vr).
 - **Dry test**: `http://127.0.0.1:17321/overlay/demo` — tmavé jeviště, **V4** cyklický scénář HUD (~28&nbsp;s loop) bez OBS/iRacing; v UI lze přepnout na legacy V3
 - **Časy na HUD**: iRSDK posílá sekundy (invalid často `-1`). Overlay je formátuje jako iRacing F3 / SimHub (`m:ss.fff`, delta `+0.318`). WS `metrics` zůstávají čísla.
@@ -184,10 +185,17 @@ stav „nedostupné“ nepopisuje jinou běžící instanci služby.
 - **Battle golden freeze**: `http://127.0.0.1:17321/overlay?demo=1&layout=golden` (HUNTING + HUNTED, bez SYSINFO). Theme: `&theme=cyber_racing` / `stealth_graphite` / `night_attack`.
 - **V4 cyclic demo (iframe)**: `http://127.0.0.1:17321/overlay?demo=1&renderer=v4` — DisplayV4 envelopes, stejný beat order jako V3 dry test.
 
-Mock / replay (bez iRacing):
+**Zkouška bez iRacingu.** V návrhu PR #393 používá `--mock` pro společný test grafiky a komentáře fiktivního jezdce jménem Morgan. Do umělé telemetrie nevkládá skutečný seznam jezdců.
+
+**Pozor na živé výstupy.** `--mock` simuluje telemetrii. Podle nastavení může služba dál volat vzdálený model, přehrát hlas přes TTS a ovládat OBS. Před zkouškou si mimo repozitář připrav samostatný profil a povol v něm jen výstupy, které chceš vyzkoušet.
 
 ```powershell
-irswitchd --config config\config.ini --mock
+irswitchd --config "$env:LOCALAPPDATA\irswitch\mock.ini" --mock
+```
+
+Samostatné přehrání záznamu bez iRacingu
+
+```powershell
 irswitchd --config config\config.ini --replay recordings\battle.jsonl
 ```
 

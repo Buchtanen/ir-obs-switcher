@@ -16,7 +16,16 @@ from irswitch.events.narrative_shadow_adapter import adapt_batch_for_shadow
 from irswitch.events.stream import freeze_accepted_event, thaw_envelope
 
 
-def event(seq, kind="HUNTED", target="Mori", mode="RACE", phase="RESULT", age=0, correlation=None):
+def event(
+    seq,
+    kind="HUNTED",
+    target="Mori",
+    mode="RACE",
+    phase="RESULT",
+    age=0,
+    correlation=None,
+    gap=0.28,
+):
     batch = hunting_batch(seq, 0.5)
     e = thaw_envelope(batch.events[0].envelope)
     e.event_type = kind
@@ -27,7 +36,7 @@ def event(seq, kind="HUNTED", target="Mori", mode="RACE", phase="RESULT", age=0,
     e.target = EventSubject(car_id="9" if target == "Mori" else "10", display_name=target)
     e.metrics = {"direction": "rear", "gap": 0.5}
     if kind in {"APPROACH", "HUNTING"}:
-        e.metrics = {"direction": "front", "gap": 0.28}
+        e.metrics = {"direction": "front", "gap": gap}
     if kind.startswith("POSITION"):
         e.target = None
         e.metrics = {"oldPosition": 7, "newPosition": 6, "direction": "gain"}
@@ -206,6 +215,65 @@ async def test_battle_line_must_preserve_roles_and_exact_gap(monkeypatch, kind, 
     assert [s.text for s in sink.spoken] == [line if accepted else plan.allowed[0]]
     await client.close()
     await rt.wait_effects_idle()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply_has_old_gap", [False, True])
+async def test_moving_gap_keeps_only_the_confirmed_pursuit(monkeypatch, reply_has_old_gap):
+    _, client, sink, rt = enabled(monkeypatch)
+    line = "Buchtanen is closing on Mori."
+    old_line = "Buchtanen is closing on Mori, with a gap of 2.01 seconds."
+
+    async def post(body, *args):
+        prompt = body["messages"][1]["content"]
+        assert line in prompt and "seconds" not in prompt
+        text = old_line if reply_has_old_gap else line
+        return {"choices": [{"finish_reason": "stop", "message": {"content": text}}]}
+
+    monkeypatch.setattr(client, "_post", post)
+
+    def update(seq, gap):
+        send(rt, event(seq, "HUNTING", phase="UPDATE", correlation="battle:front", gap=gap))
+        return rt.reduce_next()
+
+    update(1, 2.01)
+    first = rt.current_realization_token()
+    assert old_line in first["microplan"]["allowed"]
+    assert "effect:cancel_realization" not in update(2, 2.01).effects
+    change = update(3, 1.91)
+    assert "effect:cancel_realization" in change.effects
+    token = rt.current_realization_token()
+    assert token["requestId"] != first["requestId"]
+    assert token["microplan"]["input_fields"] == []
+    for seq, gap in enumerate((1.82, 1.72, 1.63, 1.53, 1.44), 4):
+        assert "effect:cancel_realization" not in update(seq, gap).effects
+        assert rt.current_realization_token() == token
+    await rt.apply_effects(change.effects)
+    await drain(rt, 20)
+    assert client.status()["lastAttempt"]["accepted"] is not reply_has_old_gap
+    assert [s.text for s in sink.spoken] == [line]
+    assert "plan_dispatched" not in update(9, 1.4).effects
+    if reply_has_old_gap:
+        rt._memory.spoken_trend = replace(rt._memory.spoken_trend, expires_ms=0)
+        assert "plan_dispatched" in update(10, 1.3).effects
+    else:
+        send(rt, event(10, "HUNTING", "Silva", phase="UPDATE", correlation="battle:front", gap=1.3))
+        assert "plan_dispatched" in rt.reduce_next().effects
+    await client.close()
+    await rt.wait_effects_idle()
+
+
+def test_pursuit_update_still_yields_to_new_opponent_and_withdrawal(monkeypatch):
+    _, _, _, rt = enabled(monkeypatch)
+    for seq, target, gap in [(1, "Mori", 2.0), (2, "Mori", 1.9), (3, "Silva", 1.8)]:
+        send(rt, event(seq, "HUNTING", target, phase="UPDATE", correlation="battle:front", gap=gap))
+        rt.reduce_next()
+    plan = rt.current_realization_token()["microplan"]
+    assert plan["actors"][1][1] == "Silva"
+    assert dict(plan["input_fields"])["gap_seconds"] == 1.8
+    send(rt, event(4, "HUNTING", "Silva", phase="EXIT", correlation="battle:front"))
+    rt.reduce_next()
+    assert rt.current_realization_token() is None
 
 
 def test_repeat_same_key_and_unrelated_exit(monkeypatch):

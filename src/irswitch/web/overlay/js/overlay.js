@@ -1,7 +1,7 @@
 import { DisplayManager, applySysinfo, applyPersistentArt } from "./display.js";
 
 /** Bump with index.html ?v= so OBS CEF does not keep stale JS/CSS. */
-const OVERLAY_ASSET_VER = "1.2.20";
+const OVERLAY_ASSET_VER = "1.2.21";
 
 const BACKOFF = [1000, 2000, 5000, 10000];
 
@@ -318,7 +318,8 @@ async function bootstrap() {
         window.__v4ResolvedStates = snap.v4.resolved?.states;
         if (snap.v4.renderer) useV4 = true;
       }
-      applySnapshot(snap, { events: !demo });
+      // activeEvents is legacy. V4 gets its cards from the WebSocket STATE_SNAPSHOT.
+      applySnapshot(snap, { events: !demo && !useV4 });
     }
   } catch (err) {
     // WS snapshot is the fallback
