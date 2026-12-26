@@ -91,6 +91,8 @@ warmup = true
 
 Launch the application from that environment using your existing launch method. For a service, configure its own environment and restart it. The implementation task does not edit the operator's `config.ini` or activate remote live speech.
 
+With warmup enabled, the application asks for just `OK` and requires a complete response. The remote check allows up to 128 tokens because a provider may count internal tokens before returning visible text. The local check retains its 16-token limit. Both use the configured timeout and run without audio.
+
 Inspect `GET /api/commentary/runtime` → `loop.supervisors.commentary_model`. Confirm provider, mode, model, profile and preflight; inspect attempt reasons and latency. `recentAttempts` and `recentSelections` are bounded in-memory diagnostic windows (100 entries each). `recentSelections` records the chosen text source (`remote`, `local` or `authored`) and marks `played` only on PLAYBACK_ACCEPTED; `totalAttempts` is a lifetime count. These windows are not a durable benchmark dataset. Export snapshots regularly for review; the endpoint includes bounded generated text but no token or endpoint. No request is made for unsupported/missing facts, and a busy shadow worker drops the extra evaluation rather than queueing stale text.
 
 After reviewing shadow evidence, set `mode=live` for an audible test of the supported families. Immediate rollback is `enabled=false`; returning to local also requires `provider=local` plus your original local URL/model. Keep TTS voice and settings fixed for comparisons.

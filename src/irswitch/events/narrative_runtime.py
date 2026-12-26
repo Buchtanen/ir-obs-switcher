@@ -555,7 +555,11 @@ class NarrativeRuntime:
                 llm_last_attempt = dict(component.last_attempt)
         tape_counters = self._tape_counter_status_fields()
         return RuntimeStatus(
-            runtime_state=self._runtime,
+            runtime_state=(
+                "degraded"
+                if self._config_valid is False and self._runtime == "ready"
+                else self._runtime
+            ),
             lane=self._lane,
             reducer_sequence=self._reducer_sequence,
             history_complete=self._history_complete,
@@ -662,7 +666,7 @@ class NarrativeRuntime:
         try:
             payload = command.payload
             if command.kind == "CONFIG_UPDATE":
-                payload = {}  # Configuration may contain endpoints or operator values.
+                payload = {"valid": payload["valid"]}  # Never trace operator settings.
             elif command.kind == "APPLY_CONTEXT_BATCH":
                 payload = {"timeline": payload.get("timeline"), "events": payload.get("events", [])}
             self._on_trace(
@@ -1268,6 +1272,8 @@ class NarrativeRuntime:
         """Project freeze-registry actor/recovery health codes for API/health."""
 
         codes: list[str] = []
+        if self._config_valid is False:
+            codes.append("disabled_invalid_config")
         if not self._history_complete:
             codes.append("history_incomplete")
             codes.append("mailbox_history_incomplete")
@@ -2006,6 +2012,16 @@ class NarrativeRuntime:
             self._bump_deadline_generations(effects)
             self._cancel_building(effects, reason="building_cancelled")
             self._request_speech_cancel(effects, reason="speech_cancel_requested")
+        if self._config_valid is False or self._commentary_disabled():
+            reason = (
+                "commentary_blocked_invalid_config"
+                if self._config_valid is False
+                else "commentary_disabled"
+            )
+            self._current_microplans.clear()
+            self._cancel_building(effects, reason="building_cancelled_on_disable")
+            effects.append(reason)
+            return "handled", effects
         if self._director_56_enabled() and not self._director_manual_seed:
             if not self._run_director_56():
                 self._cancel_building(effects, reason="director_disabled")
@@ -2085,6 +2101,10 @@ class NarrativeRuntime:
         self._dispatch_plan(effects, open_cycle_reason=open_reason)
         return "handled", effects
 
+    def _commentary_disabled(self) -> bool:
+        values = (self._config_ledger or {}).get("desiredValues")
+        return isinstance(values, dict) and values.get("commentary.enabled") is False
+
     def _on_config(self, command: NarrativeCommand) -> tuple[Disposition, list[str]]:
         self._config_valid = bool(command.payload["valid"])
         ledger = command.payload.get("ledger")
@@ -2093,8 +2113,10 @@ class NarrativeRuntime:
         else:
             self._config_ledger = None
         effects = ["config_cached"]
-        # Config caches ledger + rearms deadline generations; speech/building
-        # cancellation waits for the following coherent context batch (matrix).
+        # Keep the lane until the next coherent context or completion. Clearing
+        # live facts makes an in-flight reply fail the pre-TTS freshness check.
+        if not self._config_valid or self._commentary_disabled():
+            self._current_microplans.clear()
         self._bump_deadline_generations(effects)
         return "handled", effects
 

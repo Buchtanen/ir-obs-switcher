@@ -172,7 +172,8 @@ stav „nedostupné“ nepopisuje jinou běžící instanci služby.
 
 ### Race overlay (OBS Browser Source)
 
-- **URL**: `http://127.0.0.1:17321/overlay` — transparentní 1920×1080 overlay. Live HUD (SYSINFO + karty) je jen při zapojeném iRacing; link drop / quit → overlay je prázdný. `?demo=1` tohle nerespektuje.
+- Pro plný Pit Wall V4 včetně scény VR použij v OBS Browser Source adresu `http://127.0.0.1:17321/overlay` a rozlišení 1920×1080. Pozadí je průhledné. Při odpojení iRacingu zmizí karty a SYSINFO zůstane viditelné.
+- V návrhu PR #393 zobrazí `http://127.0.0.1:17321/overlay?view=sysinfo` pouze SYSINFO. Volba platí jen pro daný zdroj a neovlivní komentář. Po aktualizaci obnov ve vlastnostech zdroje mezipaměť přes **Refresh cache of current page**. Viz [společný test grafiky a komentáře ve VR](docs/dokumentace/inflight/README.md#test-ve-vr).
 - **Dry test**: `http://127.0.0.1:17321/overlay/demo` — tmavé jeviště, **V4** cyklický scénář HUD (~28&nbsp;s loop) bez OBS/iRacing; v UI lze přepnout na legacy V3
 - **Časy na HUD**: iRSDK posílá sekundy (invalid často `-1`). Overlay je formátuje jako iRacing F3 / SimHub (`m:ss.fff`, delta `+0.318`). WS `metrics` zůstávají čísla.
 - **Session tape**: při PRACTICE/QUALIFY/RACE zapisuje JSONL do `recordings/`; SDK `Warmup` se pro overlay/tape bere jako PRACTICE, původní SDK typ zůstává v diagnostice. `t_stream` = VOD, `t_session` / `t_green` = iRacing, `t_mono` = replay delay. Vypnutí: `[overlay] session_tape = false`. Replay: `irswitchd --config config\config.ini --replay recordings\overlay-….jsonl`

@@ -1,6 +1,6 @@
 # Dokumentace irswitch — mapa pro lidi i modely
 
-**Rozpracovaný Director 5.6** · [Výběr tématu a formulace komentáře](inflight/README.md#director-56) · [nastavení](../../CONFIG.md)
+**Rozpracovaný Director 5.6 (PR #393)** · [Výběr tématu a formulace komentáře](inflight/README.md#director-56) · [Test Pit Wall V4 a hlasu ve VR](inflight/README.md#test-ve-vr) · [Nastavení](../../CONFIG.md)
 
 **Aktuální stav (2026-09-25):** NarrativeRuntime již je na `master`; staré poznámky o integrační větvi níže jsou historické. Nový topic `feat/remote-commentary-microplan` popisuje [remote M1, skutečné vstupní fakty a provozní test](../v2.0.0/remote-commentary-microplan.md). Konfigurace: [CONFIG.md](../../CONFIG.md), stav modelu: [API.md](../../API.md). Chybějící historické doménové stránky tato změna neobnovuje; aktuální runtime najdeš přes v2 index a handover.
 

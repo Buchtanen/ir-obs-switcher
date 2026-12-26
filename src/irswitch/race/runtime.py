@@ -247,8 +247,10 @@ class RaceRuntime:
         mode: OverlayMode = "live",
         replay_path: str | None = None,
         registry: TaskRegistry | None = None,
+        commentary_config_projection: Callable[[], dict[str, object]] | None = None,
     ) -> None:
         self._get_config = get_config
+        self._commentary_config_projection = commentary_config_projection
         self._reader = reader
         self.bus = bus
         self.mode = mode
@@ -552,6 +554,17 @@ class RaceRuntime:
             "language": overlay.language,
             "commentary": asdict(overlay.commentary),
         }
+        if self._commentary_config_projection is not None:
+            payload["narrative_config"] = self._commentary_config_projection()
+        else:
+            # Library callers still use the validated v2 candidate, never legacy settings.
+            from irswitch.config_reload import CommentaryConfigCoordinator
+
+            candidate = getattr(self._get_config(), "commentary_v2", None)
+            if candidate is not None:
+                payload["narrative_config"] = CommentaryConfigCoordinator.bootstrap(
+                    candidate
+                ).narrative_projection()
         signature = canonical_json_bytes(
             {key: value for key, value in payload.items() if key != "generation"}
         )

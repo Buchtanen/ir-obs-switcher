@@ -531,7 +531,8 @@ class ModelClient:
                     "model": cfg.model,
                     "messages": [{"role": "user", "content": "Reply OK only."}],
                     "stream": False,
-                    "max_tokens": 16,
+                    # Some remote providers count internal tokens before the visible OK.
+                    "max_tokens": 128 if cfg.provider == "remote" else 16,
                     "reasoning_effort": "none",
                 }
                 async with asyncio.timeout(cfg.timeout_s):

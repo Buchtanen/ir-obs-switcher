@@ -23,7 +23,34 @@ mode = shadow
 
 **Pozor na živý výběr tématu.** `shadow` oddělí jen výstup modelu. Režie může dál vybírat připravené věty pro hlas. První kontrolu proveď mimo vysílání. Použij `mode = live` až po vyhodnocení vět. Návrat k původní režii provedeš nastavením `director_56 = false` a obnovením původních voleb modelu.
 
-Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro běžnou parafrázi nebo C pro živější formulaci souboje. Model smí vrátit jednu anglickou větu do 24 slov. Rozpočet 512 tokenů je pevný. Aplikace dál kontroluje povolené formulace, fakta a platnost podkladu. Při odmítnutí může zaznít připravená věta ze stejného platného podkladu. Profil D s volnými metaforami není k dispozici.
+Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro běžnou parafrázi nebo C pro živější formulaci souboje. Model smí vrátit jednu anglickou větu do 24 slov. Rozpočet 512 tokenů je pevný. I parafráze se musí shodovat s některou z povolených vět pro aktuální podklad. Při přibližování, jízdě pod tlakem i souboji bok po boku zůstávají pevné role jezdců, čísla a jednotky. Při odmítnutí může zaznít připravená věta ze stejného platného podkladu. Profil D s volnými metaforami není k dispozici.
+
+### Test ve VR
+
+Pro společný test v návrhu PR #393 zachovej výše uvedené nastavení vzdáleného modelu včetně `director_56 = true`. Po kontrole výstupů změň v `[commentary.llm]` režim na `mode = live`. Před startem služby ověř i následující hodnoty ve stávajících sekcích INI. Pro světlý Pit Wall lze zvolit `pit_wall_light`.
+
+```ini
+[overlay]
+enabled = true
+theme = pit_wall_dark
+v4_assets = true
+v4_renderer = true
+
+[event_engine]
+v2_payload = true
+
+[commentary]
+enabled = true
+
+[commentary.tts]
+backend = supertonic
+```
+
+1. Ve scéně VR nastav OBS Browser Source na `http://127.0.0.1:17321/overlay` s rozlišením 1920×1080. Po aktualizaci použij **Refresh cache of current page**. Číslo `1.2.20` v adresách JS a CSS slouží jen k obnově mezipaměti.
+2. Po připojení iRacingu ověř v náhledu kartu závodní události a SYSINFO. Při odpojení zůstane SYSINFO. Volitelná adresa `/overlay?view=sysinfo` skryje karty i během jízdy a ponechá komentář v chodu.
+3. V [diagnostice komentáře](../../../API.md#get-apicommentaryruntime) zkontroluj stav konfigurace a hlasu. V krátké nahrávce OBS ověř, že v obraze zůstává plný HUD a ve zvukové stopě je slyšet Supertonic. Samotné přijetí věty k přehrání slyšitelnost nepotvrzuje.
+
+Při startu a po načtení změn INI předává `config_reload.py` přes `race/runtime.py` a `events/narrative_shadow_consumer.py` režii ověřený stav konfigurace se skrytými citlivými údaji. Při neplatné aktualizaci režie přestane připravovat nové věty a nepřehraje ani opožděnou odpověď modelu. Po opravě zopakuj `POST /config/reload`. Nastavením `[commentary] enabled = false` zabráníš zahájení nové automatické řeči.
 
 ### Ověření před přenosem
 

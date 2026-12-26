@@ -710,7 +710,7 @@ GR dashboard po reloadu zobrazí toast a panel s oběma seznamy.
 - `[stream_chapters].*` (enabled, titles, end_title, triggers, youtube_vod)
 - overlay sampling Hz, battle thresholdy, HR/sysinfo feature flags, theme, event priority (`PUT /api/config` nebo reload INI)
 - `overlay.language`, `overlay.v4_*`, `overlay.session_tape` a všechny `event_engine.*` flagy
-- Všechny v2 `commentary.*` klíče se při reloadu znovu validují jako jeden nedělitelný kandidát. Chyba nevytvoří částečnou konfiguraci ani HTTP 400 pro zbytek aplikace; automatický komentář zůstane vypnutý a diagnostika jde do logu. Přesné apply boundaries převezme runtime/ledger integrace v #284.
+- Při reloadu se všechny v2 klíče `commentary.*` ověřují společně. Chyba nevede k částečné změně ani k HTTP 400 pro zbytek aplikace. V návrhu PR #393 neplatná aktualizace zablokuje automatický komentář včetně odpovědí na rozpracované podklady. Oprav INI a zopakuj `POST /config/reload`. Důvod `disabled_invalid_config` ověříš v [diagnostice komentáře](API.md#get-apicommentaryruntime). Platné `[commentary] enabled = false` zabrání zahájení nové automatické řeči.
 - `race_observer.leader_pace_cooldown_s`
 - `race_observer.incident_classify`
 - `race_observer.flags`

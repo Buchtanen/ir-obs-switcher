@@ -43,3 +43,16 @@ def test_overlay_asset_ver_lockstep() -> None:
     assert (
         cache.group(1) == ver
     ), f"display-v4.js ASSET_CACHE {cache.group(1)!r} != OVERLAY_ASSET_VER {ver!r}"
+
+
+def test_sysinfo_view_is_opt_in_and_keeps_dynamic_cards_out_of_the_source() -> None:
+    html = INDEX.read_text(encoding="utf-8")
+    css = (OVERLAY / "css" / "overlay.css").read_text(encoding="utf-8")
+    assert (
+        'if (params.get("view") === "sysinfo") document.documentElement.classList.add("sysinfo-only")'
+        in html
+    )
+    assert 'id="sysinfo-widget"' in html
+    assert re.search(
+        r"html\.sysinfo-only body > :not\(#sysinfo-widget\)\s*\{\s*display: none !important;", css
+    )

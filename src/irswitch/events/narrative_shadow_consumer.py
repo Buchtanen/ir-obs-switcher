@@ -19,11 +19,13 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
 from irswitch.contracts.command import NarrativeCommand
+from irswitch.contracts.primitives import ContractViolation
 from irswitch.events.async_fanout import EventSubscription
 from irswitch.events.narrative import NarrativeEvent
 from irswitch.events.narrative_ingress import IngressAdmission, NarrativeIngress
@@ -32,13 +34,41 @@ from irswitch.events.stream import (
     ConfigUpdate,
     FrozenAcceptedEventBatch,
     SessionReset,
+    StreamContractError,
     StreamItem,
+    thaw_config,
 )
 
 logger = logging.getLogger(__name__)
 
 PublicationAdapter = Callable[[FrozenAcceptedEventBatch], "AdaptedPublication | None"]
 LegacyStreamHandler = Callable[[StreamItem], Awaitable[None] | None]
+
+
+def _config_command(item: ConfigUpdate) -> NarrativeCommand:
+    command_id = f"shadow-config:{item.stream_sequence}:{item.generation}"
+    now_ms = round(time.monotonic() * 1000)
+    try:
+        projection = thaw_config(item.frozen_config).get("narrative_config")
+        if isinstance(projection, dict) and projection.get("valid") is True:
+            ledger = projection.get("ledger")
+            if isinstance(ledger, dict):
+                return NarrativeCommand.config_update(
+                    command_id,
+                    now_ms,
+                    valid=True,
+                    ledger={**ledger, "acceptedMonoMs": now_ms},
+                    diagnostics=(),
+                )
+    except (ContractViolation, StreamContractError):
+        logger.warning("Ignoring malformed commentary configuration snapshot")
+    return NarrativeCommand.config_update(
+        command_id,
+        now_ms,
+        valid=False,
+        ledger=None,
+        diagnostics=({"code": "disabled_invalid_config"},),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,14 +196,7 @@ class NarrativeShadowConsumer:
             )
             self.last_admission = result
             return result
-        command = NarrativeCommand.config_update(
-            f"shadow-config:{item.stream_sequence}:{item.generation}",
-            max(0, int(item.stream_sequence) * 1000),
-            valid=False,
-            ledger=None,
-            diagnostics=(),
-        )
-        admitted = self.ingress.mailbox.admit(command)
+        admitted = self.ingress.mailbox.admit(_config_command(item))
         if not admitted.accepted:
             self.skipped += 1
             result = ShadowAdmission(

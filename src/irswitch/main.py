@@ -1574,6 +1574,11 @@ async def run_service(
             bus,
             mode=resolved_mode,
             replay_path=replay_path,
+            commentary_config_projection=lambda: (
+                app[APP_COMMENTARY_CONFIG].narrative_projection()
+                if APP_COMMENTARY_CONFIG in app
+                else {"valid": False, "ledger": None}
+            ),
         )
         set_overlay_runtime(overlay_runtime)
         overlay_task = asyncio.create_task(overlay_runtime.run(), name="overlay_runtime")

@@ -16,7 +16,7 @@ SYSTEM = (
     "English GT4 broadcast. The Director has selected the story and computed every relationship. "
     "Say only the required facts with names, roles, numbers and units intact. "
     "No additional claims, causes, predictions, motives or race leadership. "
-    "One natural spoken sentence, maximum 24 words. Return only the line."
+    "One natural spoken sentence, maximum 24 words. Say each fact once. Return only the line."
 )
 
 
@@ -70,13 +70,30 @@ def build_brief(plan: Microplan) -> Brief:
                 f"{subject} is now {gap} seconds behind {target} after closing by {gain} seconds.",
                 f"{subject} has gained {gain} seconds on {target}, narrowing the gap to {gap} seconds.",
             )
+        elif kind == "HUNTING" and "gap_seconds" in fields:
+            gap = f"{float(fields['gap_seconds']):.3f}".rstrip("0").rstrip(".")
+            choices += tuple(
+                f"{subject} is closing {direction} {target}, {link} {qualifier}{gap} seconds."
+                for direction in ("on", "in on")
+                for link in (
+                    "with a gap of",
+                    "and the gap is",
+                    "with the gap at",
+                    "with the gap now at",
+                )
+                for qualifier in ("", "just ")
+            )
+        elif kind == "APPROACH":
+            choices += (f"{subject} is closing in on {target}.",)
         elif kind == "HUNTED":
             choices += (
                 f"{target} is putting pressure on {subject}.",
+                f"{target} is putting {subject} under pressure.",
                 f"{subject} is feeling the pressure from {target}.",
             )
         elif kind == "SIDE_BY_SIDE":
             choices += (
+                f"{subject} and {target} are side by side.",
                 f"{target} and {subject} are side by side.",
                 f"{subject} and {target} are running side by side.",
             )

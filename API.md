@@ -913,7 +913,9 @@ Envelope:
 
 ### GET /overlay
 
-OBS Browser Source, 1920×1080, transparentní pozadí. Live HUD (SYSINFO + karty) se ukáže jen když `race.connected` je true; jinak je overlay prázdný (link drop / iRacing pryč). `?demo=1` / golden / preview tohle nerespektují.
+OBS Browser Source má průhledné pozadí a rozměry 1920×1080. `/overlay` zobrazuje plný HUD včetně karet. Při `race.connected = false` zůstává v živém zdroji pouze SYSINFO. Ukázky `demo`, `golden` a `preview` fungují i bez připojení k iRacingu.
+
+V návrhu PR #393 skryje `GET /overlay?view=sysinfo` všechny prvky kromě SYSINFO jen v daném zdroji. Parametr nemění sběr telemetrie, zprávy na `/ws/overlay` ani automatický komentář.
 
 ### GET /overlay/debug
 
@@ -959,6 +961,8 @@ Testovací stránka komentáře / TTS (`src/irswitch/web/commentary/index.html`)
 ### GET /api/commentary/runtime
 
 `#284` read-only mount of the `commentary-runtime/2` status subset produced by `project_runtime_status`.
+
+V návrhu PR #393 čerpá blok `config` při startu i po aktualizaci z ověřené konfigurace komentáře. Zobrazuje generaci, otisky požadované a účinné konfigurace, pořadí změn a čekající klíče bez jejich hodnot. Při neplatné aktualizaci hlásí jinak připravený runtime `status = degraded` a `reason = disabled_invalid_config`. Režie zablokuje nové automatické podklady a zahodí i opožděnou odpověď na původní podklad. Platné `[commentary] enabled = false` také zablokuje novou automatickou řeč, ale nezpůsobí chybu konfigurace.
 
 **URL**: `http://127.0.0.1:17321/api/commentary/runtime`
 
@@ -1404,7 +1408,7 @@ Event, který může sdílet commentary a overlay lifecycle, nese objekt `miniSt
 }
 ```
 
-Frontend (`overlay.js`) snapshoty inkrementálně reconciliuje. Leased karta nepoužívá běžný `minHoldMs`/`maxHoldMs` timer; neleased eventy zůstávají kompatibilní se starým chováním. Když `race.connected` je false, frontend přidá `html.overlay-idle` a karty + SYSINFO schová.
+Frontend (`overlay.js`) promítá změny ze snapshotů průběžně. Karta řízená životním cyklem příběhu nepoužívá běžný časovač `minHoldMs`/`maxHoldMs`. Ostatní karty zachovávají původní chování. Při `race.connected = false` přidá frontend `html.overlay-idle` a skryje karty. SYSINFO zůstane viditelné.
 
 ### Overlay session tape (JSONL)
 

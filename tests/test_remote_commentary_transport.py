@@ -225,6 +225,34 @@ async def test_deadline_heartbeat_and_expiry(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "provider,reply,expected",
+    [("remote", "OK", "ready"), ("remote", "OK, ready.", "failed"), ("local", "OK", "ready")],
+)
+async def test_preflight_leaves_room_for_provider_tokens_but_requires_exact_ok(
+    monkeypatch, provider, reply, expected
+):
+    monkeypatch.setenv("IRSWITCH_LLM_API_KEY", "unit-secret")
+    cfg = ModelSettings(enabled=True, provider=provider)
+    client = ModelClient(lambda: cfg)
+    budgets = []
+
+    async def post(body, headers, timeout):
+        budgets.append(body["max_tokens"])
+        if provider == "remote" and body["max_tokens"] < 19:
+            return {"choices": [{"finish_reason": "length", "message": {"content": None}}]}
+        return {"choices": [{"finish_reason": "stop", "message": {"content": reply}}]}
+
+    monkeypatch.setattr(client, "_post", post)
+    client.start()
+    await client._shadow
+    assert client.status()["preflight"] == expected
+    assert budgets == [128 if provider == "remote" else 16]
+    assert client.status()["totalAttempts"] == 0
+    await client.close()
+
+
+@pytest.mark.asyncio
 async def test_auth_preflight_and_generation_share_headers(monkeypatch):
     monkeypatch.setenv("IRSWITCH_LLM_API_KEY", "unit-secret")
     cfg = ModelSettings(enabled=True, provider="remote", base_url="https://llm.buchtovo.cz/v1")

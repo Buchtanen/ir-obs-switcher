@@ -26,6 +26,8 @@ def event(seq, kind="HUNTED", target="Mori", mode="RACE", phase="RESULT", age=0,
     e.correlation_id = correlation or f"key:{seq}"
     e.target = EventSubject(car_id="9" if target == "Mori" else "10", display_name=target)
     e.metrics = {"direction": "rear", "gap": 0.5}
+    if kind in {"APPROACH", "HUNTING"}:
+        e.metrics = {"direction": "front", "gap": 0.28}
     if kind.startswith("POSITION"):
         e.target = None
         e.metrics = {"oldPosition": 7, "newPosition": 6, "direction": "gain"}
@@ -144,6 +146,8 @@ def test_single_point_is_not_an_incident_count():
     "line,accepted",
     [
         ("Mori is putting pressure on Buchtanen.", True),
+        ("Mori is putting Buchtanen under pressure.", True),
+        ("Buchtanen is putting Mori under pressure.", False),
         ("Buchtanen is putting pressure on Mori.", False),
         ("Buchtanen is under pressure from Mori under the lights.", False),
         ("Buchtanen has passed Mori for sixth.", False),
@@ -166,6 +170,40 @@ async def test_real_model_path_verifies_free_text_before_tts(monkeypatch, line, 
     assert [s.text for s in sink.spoken] == [
         line if accepted else "Buchtanen is under pressure from Mori."
     ]
+    await client.close()
+    await rt.wait_effects_idle()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kind,line,accepted",
+    [
+        ("APPROACH", "Buchtanen is closing in on Mori.", True),
+        ("APPROACH", "Mori is closing in on Buchtanen.", False),
+        ("SIDE_BY_SIDE", "Buchtanen and Mori are side by side.", True),
+        ("SIDE_BY_SIDE", "Buchtanen and Mori are side by side, right alongside each other.", False),
+        ("HUNTING", "Buchtanen is closing on Mori, and the gap is just 0.28 seconds.", True),
+        ("HUNTING", "Buchtanen is closing on Mori, with the gap at just 0.28 seconds.", True),
+        ("HUNTING", "Buchtanen is closing on Mori, with the gap now at 0.28 seconds.", True),
+        ("HUNTING", "Buchtanen is closing on Mori, with the gap now at 0.27 seconds.", False),
+        ("HUNTING", "Buchtanen is closing on Mori, with the gap down by 0.28 seconds.", False),
+        ("HUNTING", "Buchtanen is closing on Mori, and the gap is just 0.29 seconds.", False),
+        ("HUNTING", "Buchtanen is closing on Mori, and the gap is just 0.28 laps.", False),
+    ],
+)
+async def test_battle_line_must_preserve_roles_and_exact_gap(monkeypatch, kind, line, accepted):
+    _, client, sink, rt = enabled(monkeypatch)
+
+    async def post(*args):
+        return {"choices": [{"finish_reason": "stop", "message": {"content": line}}]}
+
+    monkeypatch.setattr(client, "_post", post)
+    batch = event(1, kind)
+    plan = plan_from_accepted(batch.events[0], batch)
+    send(rt, batch)
+    await drain(rt, 20)
+    assert client.status()["lastAttempt"]["accepted"] is accepted
+    assert [s.text for s in sink.spoken] == [line if accepted else plan.allowed[0]]
     await client.close()
     await rt.wait_effects_idle()
 
@@ -322,6 +360,7 @@ def test_comparison_calculated_only_for_same_played_pair(monkeypatch):
     brief = build_brief(client._request_plan(current))
     assert "0.56 seconds" in brief.prompt()
     assert "0.28 seconds" in brief.prompt()
+    assert not brief.accepts("Buchtanen is closing on Rossi, and the gap is just 0.28 seconds.")
     assert not brief.accepts(
         "Buchtanen has cut the gap to Rossi by 0.28 seconds and is now 0.56 seconds behind."
     )
