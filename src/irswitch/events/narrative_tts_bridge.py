@@ -22,7 +22,8 @@ from typing import Any, Literal, Protocol, cast
 from irswitch.commentary.graph import GraphNode, TtsLimits
 from irswitch.commentary.tts import CommentaryUtterance, ProcessTtsSink, detect_backend, speak_text
 from irswitch.contracts.command import NarrativeCommand
-from irswitch.events.commentary_microplan import PLAN_TTL_MS
+from irswitch.events.commentary_microplan import PLAN_TTL_MS, Microplan
+from irswitch.events.director_analysis import allows_two
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ def _bridge_utterance(text: str, token: dict[str, Any], *, locale: str) -> Comme
         source_ms=plan["expires_ms"] - PLAN_TTL_MS if plan else None,
         source_event=plan.get("event_id") if plan else None,
         obsolete=token.get("obsolete") if plan else None,
-        recap=bool(plan and plan.get("beat_id") == "FINISH"),
+        recap=bool(plan and ". " in text and allows_two(Microplan.from_dict(plan))),
         on_output=token.get("on_output") if plan else None,
     )
 

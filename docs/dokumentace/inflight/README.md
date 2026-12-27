@@ -58,10 +58,20 @@ Režie sleduje nejvýše 64 soupeřů, změnu strany souboje, návrat po zastave
 | Změna pozice | 2–3 | 8 |
 | Souboj | 3–5 | 12 |
 | Vývoj příběhu nebo stručný výsledek | 5–8 | 18 |
-| Rozbor kola | 8–12 | 24 |
+| Čas kola bez doloženého srovnání | 8–12 | 24 |
+| Rozbor tempa, pořadí nebo zastávky s doloženým srovnáním | 8–14 | 38 |
 | Dojezd s doloženým dřívějším lepším pořadím | 12–20 | 44 |
 
-Délka je vodítko. Model smí vrátit kratší větu nebo `SKIP`. Při odmítnutí může zaznít záložní text, dokud je podklad platný. V režimu live se může během řeči připravovat jedna další odpověď. Supertonic kontroluje aktuálnost i po syntéze před zahájením přehrávání. U souhrnu může přehrát první větu před dokončením druhé. Porovnej čas události, první signál, přesnost rolí a čísel, opakování a viditelnost v OBS. Kontroly významu zůstávají částečné.
+Délka je vodítko. Model střídá začátky vět podle dění na trati, času nebo pozice. Při rozboru dostane aktuální stav a jedno srovnání, které Director spočítal. První věta patří aktuálnímu dění, druhá může navázat zájmenem. U kola se zvlášť kontroluje přesný čas, rozdíl v sekundách, směr a vztah k předchozímu kolu nebo osobnímu maximu. Model smí vrátit kratší větu nebo `SKIP`. Při odmítnutí může zaznít záložní text, dokud je podklad platný.
+
+V profilu 5.7 se pravidla opakování z 5.6 rozšiřují takto.
+
+- Po 27 s od přijetí poslední řeči může čerstvý vzorek zasadit pořadí do souvislostí s dřívějším maximem nebo prvním pozorováním. Při stejné pozici ve stejném kole po 27–150 s může zaznít čas minulého kola, případně srovnání obou měření. Dvě měření nedokládají nepřetržité držení pozice. Stejná souvislost se ve stejném kole neopakuje jen kvůli změně času měření.
+- Při tlaku zezadu může přijít další vstup po 32 s, pokud se odstup změnil alespoň o 0,2 s. Běžné hlášení času kola dál ustupuje souboji na 60 s. Během této doby má průběžná pozice prostor jen na krátkou větu do 12 slov. Výjezd mimo trať, návrat na trať nebo zastavení zahájí nové sledování pozice.
+- Když se během přípravy stíhání rychle mění odstup, může režie vypustit číslo. Nové potvrzení zmenšujícího se odstupu mezi stejnými jezdci může takovou větu podržet až do původní lhůty. Při doloženém růstu odstupu režie zruší hlášku o přibližování včetně záložní věty. Změna rolí nebo soupeře vyžaduje nové posouzení.
+- Po 32 s potvrzovaného stání v boxech může během následujících 5 s zaznít zpráva, pokud od posledního vstupu uplynulo alespoň 20 s. Výjezd s doloženým pořadím při vjezdu a výjezdu může čekat na dokončení řeči. Délku servisu z těchto údajů neodvozujeme.
+
+V režimu live se může během řeči připravovat jedna další odpověď. Supertonic kontroluje aktuálnost i po syntéze před zahájením přehrávání. U rozboru nebo souhrnu může přehrát první větu před dokončením druhé. Porovnej čas události, první signál, přesnost rolí a čísel, opakování a viditelnost v OBS. Kontroly významu zůstávají částečné.
 
 
 ### Vlastní formulace podle příběhu

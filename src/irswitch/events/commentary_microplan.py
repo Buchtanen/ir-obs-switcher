@@ -446,6 +446,27 @@ def plan_from_accepted(
             return None
         unit = "point" if points == 1 else "points"
         claims = (f"has gained {points} incident {unit}, bringing the total to {total}",)
+    elif kind in {"PIT_STOPPED", "PIT_OUTCOME"} and director_56 and envelope.mode == "RACE":
+        entry = _place(metrics.get("entryPosition"))
+        exit_pos = _place(metrics.get("exitPosition"))
+        extra = dict(accepted.director_fields)
+        target = None
+        if (
+            kind == "PIT_STOPPED"
+            and extra.get("pit_checkpoint") == 1
+            and metrics.get("onPitRoad") is True
+        ):
+            claims = ("is still stationary in the pit lane",)
+        elif (
+            kind == "PIT_OUTCOME"
+            and extra.get("pit_result") == 1
+            and entry
+            and exit_pos
+            and metrics.get("onPitRoad") is False
+        ):
+            claims = (f"leaves the pit lane in P{exit_pos}",)
+        else:
+            return None
     elif kind in {"PIT_ENTRY", "PIT_EXIT"}:
         position_key = "entryPosition" if kind == "PIT_ENTRY" else "exitPosition"
         position = _place(metrics.get(position_key))
@@ -535,6 +556,13 @@ def plan_from_accepted(
     if kind == "INCIDENT":
         assert points is not None and total is not None
         input_fields.extend((("incident_points_added", points), ("incident_points_total", total)))
+    if kind in {"PIT_STOPPED", "PIT_OUTCOME"}:
+        if entry:
+            input_fields.append(("entry_position", entry))
+        if kind == "PIT_STOPPED":
+            input_fields.append(("aftermath_state", "stopped"))
+        elif exit_pos:
+            input_fields.append(("exit_position", exit_pos))
     if kind in {"PIT_ENTRY", "PIT_EXIT"} and position is not None:
         input_fields.append(
             ("entry_position" if kind == "PIT_ENTRY" else "exit_position", position)

@@ -8,6 +8,8 @@ from dataclasses import dataclass, field, replace
 
 from irswitch.contracts.context import ContextBatchPart
 from irswitch.events.commentary_microplan import Microplan
+from irswitch.events.director_57 import same_subject
+from irswitch.events.director_analysis import comparison
 from irswitch.events.story_director import DirectorCandidate
 
 POSITIONS = {"POSITION_GAINED", "POSITION_LOST"}
@@ -16,8 +18,27 @@ Current = dict[tuple[str, str], Microplan]
 PURSUIT_UPDATES = {"ACTIVE", "UPDATE", "COMPACT"}
 
 
+def _confirmed_pursuit(old: Microplan, fresh: Microplan) -> bool:
+    """Only the timing has changed and the detector still confirms a closing gap."""
+    earlier = dict(old.race_fields)
+    latest = dict(fresh.race_fields)
+    return (
+        old.beat_id == fresh.beat_id == "HUNTING"
+        and old.correlation_id == fresh.correlation_id
+        and old.session_id == fresh.session_id
+        and old.actors == fresh.actors
+        and old.story_fields == fresh.story_fields
+        and earlier.pop("gap_change", None) in {None, "closing"}
+        and latest.pop("gap_change", None) == "closing"
+        and earlier == latest
+        and tuple(key for key, _ in fresh.input_fields) == ("gap_seconds",)
+    )
+
+
 def confirmed_order(old: Microplan, fresh: Microplan, text: str) -> bool:
     """A static three-car order survives a timing tick, never a changed place or driver."""
+    if text and not old.input_fields and _confirmed_pursuit(old, fresh):
+        return not re.search(r"\d|seconds?|halv\w*|fraction|tenths?|hundredths?", text, re.I)
     if not text or old.beat_id != "BATTLE_FOR_POSITION" or fresh.beat_id != old.beat_id:
         return False
     if (
@@ -43,9 +64,10 @@ def update_battle(incumbent: Microplan, fresh: Microplan, *, phase: str) -> Micr
     """Keep the original deadline only for facts the new observation still confirms."""
     if (
         incumbent.beat_id != fresh.beat_id
+        or dict(fresh.race_fields).get("gap_change") == "opening"
         or incumbent.actors != fresh.actors
         or incumbent.story_fields != fresh.story_fields
-        or incumbent.race_fields != fresh.race_fields
+        or (incumbent.race_fields != fresh.race_fields and not _confirmed_pursuit(incumbent, fresh))
     ):
         return fresh
     if (
@@ -57,8 +79,18 @@ def update_battle(incumbent: Microplan, fresh: Microplan, *, phase: str) -> Micr
     ):
         # A pursuit may update faster than a sentence can be prepared. Replace
         # the numeric request once, retaining only the verified pursuit claim.
-        fresh = replace(fresh, facts=fresh.facts[:1], input_fields=(), allowed=(fresh.facts[0][1],))
-    if incumbent.input_fields == fresh.input_fields and incumbent.allowed == fresh.allowed:
+        fresh = replace(
+            fresh,
+            facts=fresh.facts[:1],
+            input_fields=(),
+            allowed=(fresh.facts[0][1],),
+            race_fields=tuple(kv for kv in fresh.race_fields if kv[0] != "gap_change"),
+        )
+    if (
+        incumbent.input_fields == fresh.input_fields
+        and incumbent.allowed == fresh.allowed
+        and incumbent.race_fields == fresh.race_fields
+    ):
         return incumbent
     return fresh
 
@@ -99,6 +131,7 @@ class DirectorMemory:
     spoken_trend: Microplan | None = None
     recent: deque[tuple[int, Microplan]] = field(default_factory=lambda: deque(maxlen=32))
     finished_session: str | None = None
+    editorial: bool = False
 
     def played(self, plan: Microplan, now: int) -> None:
         """Only playback acceptance advances the editorial history."""
@@ -118,6 +151,12 @@ class DirectorMemory:
         }:
             return True
         fields = dict(plan.input_fields)
+        if self.editorial and self.recent:
+            quiet = now - self.recent[-1][0]
+            if kind == "FIELD_FACT" and "current_position" in fields and quiet < 27_000:
+                return True
+            if kind == "PIT_STOPPED" and quiet < 20_000:
+                return True
         for at, previous in reversed(self.recent):
             age = now - at
             if previous.session_id != plan.session_id or age < 0:
@@ -136,6 +175,14 @@ class DirectorMemory:
             if kind == "FIELD_FACT" and "current_position" in fields:
                 if "current_position" not in old:
                     continue
+                if self.editorial and (context := comparison(plan)):
+                    earlier = comparison(previous)
+                    return bool(
+                        age < 150_000
+                        and fields == old
+                        and earlier
+                        and context["reference"] == earlier["reference"]
+                    )
                 return age < 150_000 and fields["current_position"] == old.get("current_position")
             if kind == "LAP_COMPLETE":
                 if age < 150_000 and fields.get("lap_time") == old.get("lap_time"):
@@ -154,6 +201,15 @@ class DirectorMemory:
                 return (
                     age < 75_000 and float(old["gap_seconds"]) - float(fields["gap_seconds"]) < 0.25
                 )
+            if self.editorial and kind == "HUNTED" and age >= 32_000:
+                rear = dict(plan.story_fields).get("rear_gap_seconds")
+                prior = dict(previous.story_fields).get("rear_gap_seconds")
+                if (
+                    isinstance(rear, (float, int))
+                    and isinstance(prior, (float, int))
+                    and abs(rear - prior) >= 0.2
+                ):
+                    return False
             if kind in {"HUNTING", "HUNTED", "APPROACH", "BATTLE_FOR_POSITION"}:
                 return age < 75_000 and fields.get("current_position") == old.get(
                     "current_position"
@@ -193,6 +249,34 @@ class DirectorMemory:
             if len(self.positions) > 128:
                 self.positions.pop(next(iter(self.positions)))
         return plan
+
+    def correct_order(self, fresh: Microplan, current: Current) -> None:
+        """Correct still pending order calls, including ones from a different detector."""
+        fields = dict(fresh.input_fields)
+        place = next(
+            (
+                fields[k]
+                for k in ("finish_position", "new_position", "current_position", "exit_position")
+                if k in fields
+            ),
+            None,
+        )
+        if place is None:
+            return
+        finish = fresh.beat_id == "FINISH"
+        for key, old in list(current.items()):
+            if old.beat_id not in {"FIELD_FACT", "BATTLE_FOR_POSITION"} or not same_subject(
+                old.actors[0], fresh.actors[0]
+            ):
+                continue
+            previous = dict(old.input_fields).get("current_position")
+            if previous is not None and (finish or previous != place):
+                del current[key]
+        for subject, move in list(self.positions.items()):
+            if same_subject(move.actors[0], fresh.actors[0]) and (
+                finish or dict(move.input_fields).get("new_position") != place
+            ):
+                self.position(subject, None, current)
 
     def clear(self) -> None:
         self.spoken_trend = None
@@ -273,7 +357,9 @@ class DirectorMemory:
             (
                 o
                 for o in pool
-                if o.valid(current, now) and priority(o.plan) >= 3 and not self.repeats(o.plan, now)
+                if o.valid(current, now)
+                and (priority(o.plan) >= 3 or self.editorial and o.plan.beat_id == "PIT_OUTCOME")
+                and not self.repeats(o.plan, now)
             ),
             key=lambda o: (priority(o.plan), o.candidate.candidate_order.key()),
             default=None,

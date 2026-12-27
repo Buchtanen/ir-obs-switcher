@@ -26,6 +26,7 @@ from irswitch.contracts.context import ContextBatchPart
 from irswitch.contracts.runtime_catalog import load_runtime_catalog as load_narrative_catalog
 from irswitch.events.commentary_microplan import Microplan, digest
 from irswitch.events.detector_bank import DetectorBank
+from irswitch.events.director_analysis import allows_two
 from irswitch.events.director_memory import (
     BATTLES,
     POSITIONS,
@@ -1456,32 +1457,48 @@ class NarrativeRuntime:
                 )
             raw = event.payload.get("microplan")
             parsed = Microplan.from_dict(raw) if isinstance(raw, dict) else None
+            # A frozen batch can outlive a policy change. The two pit beats are 5.7 only.
             if (
                 parsed
-                and self._realization_wording_policy
-                and self._realization_wording_policy() == "director_story_57"
+                and parsed.beat_id in {"PIT_STOPPED", "PIT_OUTCOME"}
+                and not (use_56 and self._memory.editorial)
             ):
+                parsed = None
+            if parsed and use_56 and self._memory.editorial:
                 epoch = dict(parsed.story_fields).get("epoch")
                 if isinstance(epoch, int) and epoch != self._microplan_epoch:
                     self._microplan_epoch = epoch
                     self._current_microplans.clear()
                     self._memory.clear()
                     previous = None
-                fields = dict(parsed.input_fields)
-                pos = fields.get("finish_position", fields.get("current_position"))
-                if pos is not None:
-                    subject = parsed.actors[0][0]
-                    old_position = self._memory.positions.get(subject)
-                    if old_position and (
-                        parsed.beat_id == "FINISH"
-                        or dict(old_position.input_fields).get("new_position") != pos
-                    ):
-                        self._memory.position(subject, None, self._current_microplans)
-                if self._memory.finished_session == parsed.session_id and parsed.beat_id in {
+                self._memory.correct_order(parsed, self._current_microplans)
+                if (
+                    parsed.beat_id == "HUNTING"
+                    and dict(parsed.race_fields).get("gap_change") == "opening"
+                ):
+                    # The stock fallback also claims the gap is closing. Withdraw the whole offer.
+                    parsed = None
+                elif self._memory.finished_session == parsed.session_id and parsed.beat_id in {
                     "INCIDENT_AFTERMATH",
                     "BACK_UNDER_WAY",
+                    "PIT_STOPPED",
+                    "PIT_OUTCOME",
                     "FINISH",
                 }:
+                    parsed = None
+                elif (
+                    previous
+                    and previous.beat_id == parsed.beat_id == "PIT_STOPPED"
+                    and previous.actors == parsed.actors
+                    and previous.input_fields == parsed.input_fields
+                    and previous.story_fields == parsed.story_fields
+                    and previous.race_fields == parsed.race_fields
+                    and identity.get("phase") in {"ACTIVE", "UPDATE", "COMPACT"}
+                ):
+                    # Preserve the first stop checkpoint's deadline while telemetry confirms it.
+                    self._current_microplans[(previous.session_id, previous.correlation_id)] = (
+                        previous
+                    )
                     parsed = None
                 elif (
                     previous
@@ -2010,6 +2027,10 @@ class NarrativeRuntime:
         if self._memory.signature != signature:
             self._memory.clear()
             self._memory.signature = signature
+        self._memory.editorial = bool(
+            self._realization_wording_policy
+            and self._realization_wording_policy() == "director_story_57"
+        )
         return self._narrative_run_active and self._runtime in {"ready", "degraded"}
 
     def _choose_56(self, effects: list[str]) -> None:
@@ -2489,7 +2510,7 @@ class NarrativeRuntime:
                 isinstance(self._realization, dict)
                 and self._realization.get("wordingPolicy") == "director_story_57"
                 and isinstance(self._realization.get("microplan"), dict)
-                and self._realization["microplan"].get("beat_id") == "FINISH"
+                and allows_two(Microplan.from_dict(self._realization["microplan"]))
             ),
             now_ms=int(command.enqueued_mono_ms),
             deadline_mono_ms=int(command.enqueued_mono_ms) + 60_000,

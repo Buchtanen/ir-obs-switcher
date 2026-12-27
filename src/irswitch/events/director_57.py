@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from irswitch.events.commentary_microplan import _place, _positive
+from irswitch.events.commentary_microplan import PLAN_TTL_MS, _place, _positive
 from irswitch.events.envelope import EventEnvelope
 
 Fields = tuple[tuple[str, str | int | float], ...]
@@ -12,6 +12,12 @@ FRONT = {"HUNTING", "ATTACK_RANGE", "APPROACH"}
 DUELS = FRONT | {"HUNTED", "SIDE_BY_SIDE", "BATTLE_FOR_POSITION"}
 MOVES = {"POSITION_GAINED", "POSITION_LOST"}
 DUEL_TURN_MS = 4500
+PIT_CHECK_MS = 32_000
+
+
+def same_subject(a: tuple[str, str], b: tuple[str, str]) -> bool:
+    """Battle sources can use a car index where position sources use the player alias."""
+    return a[1] == b[1] and (a[0] == b[0] or "player" in (a[0], b[0]))
 
 
 def slot(kind: str) -> tuple[int, int, int]:
@@ -55,6 +61,37 @@ class RaceHistory:
     best_time: float | None = None
     driver: str | None = None
     in_class: bool | None = None
+    position_check: tuple[int, int, int] | None = None
+    pit_watch: tuple[str, int, int] | None = None
+
+    def _pit_observation(self, e: EventEnvelope) -> Fields:
+        """A continuous stop yields one editorial window. The proxy isn't service time."""
+        m = e.metrics
+        stamp = e.monotonic_ms
+        if e.event_type == "PIT_STOPPED" and e.correlation_id and m.get("onPitRoad") is True:
+            watch = self.pit_watch
+            start = stamp
+            if watch and watch[0] == e.correlation_id and 0 <= stamp - watch[2] <= 2000:
+                start = watch[1]
+            self.pit_watch = (e.correlation_id, start, stamp)
+            if PIT_CHECK_MS <= stamp - start < PIT_CHECK_MS + PLAN_TTL_MS:
+                return (("pit_checkpoint", 1),)
+        else:
+            self.pit_watch = None
+            if (
+                e.event_type == "PIT_OUTCOME"
+                and e.phase == "RESULT"
+                and m.get("onPitRoad") is False
+            ):
+                entry = _place(m.get("entryPosition"))
+                exit_pos = _place(m.get("exitPosition"))
+                if (
+                    entry
+                    and exit_pos
+                    and m.get("positionDelta", entry - exit_pos) == entry - exit_pos
+                ):
+                    return (("pit_result", 1),)
+        return ()
 
     def observe(
         self,
@@ -85,6 +122,8 @@ class RaceHistory:
             self.identity = key
             self.driver = None
             self.in_class = None
+            self.position_check = None
+            self.pit_watch = None
             self.first = self.green = self.best = None
             self.best_time = None
             self.previous_lap = None
@@ -95,6 +134,8 @@ class RaceHistory:
         self.last_ms = e.monotonic_ms
         lap = _place(lap)
         info: dict[str, str | int | float] = {}
+        if e.mode == "RACE" and kind.startswith("PIT_"):
+            return self._pit_observation(e)
         start = kind == "SESSION_FLAG" and m.get("kind") == "green"
         if (
             start
@@ -125,6 +166,7 @@ class RaceHistory:
                 in_class = class_place is not None
                 if self.in_class is not None and self.in_class != in_class:
                     self.first = self.green = self.best = None
+                    self.position_check = None
                     old = None
                 self.in_class = in_class
                 if start:
@@ -144,6 +186,22 @@ class RaceHistory:
                     info["recovery"] = "resumed_after_stop"
                 if kind == "FINISH" and self.best_time:
                     info["best_observed_lap"] = round(self.best_time, 3)
+                if kind == "FIELD_FACT":
+                    current_lap = _place(m.get("lap"))
+                    if current_lap:
+                        if self.position_check:
+                            at, prior, prior_lap = self.position_check
+                            elapsed = (e.monotonic_ms - at) // 1000
+                            if prior == pos and current_lap == prior_lap and 27 <= elapsed <= 150:
+                                info["prior_check_seconds"] = elapsed
+                                if self.previous_lap and self.previous_lap[0] == current_lap - 1:
+                                    minutes, ms = divmod(round(self.previous_lap[1] * 1000), 60000)
+                                    info["prior_lap_time"] = f"{minutes}:{ms / 1000:06.3f}"
+                        self.position_check = (e.monotonic_ms, pos, current_lap)
+                    if initial and initial != pos:
+                        info["baseline_position"] = initial
+                else:
+                    self.position_check = None
         if kind in {"LAP_COMPLETE", "PERSONAL_BEST"}:
             lap_no = _place(m.get("lap"))
             seconds = _positive(m.get("lapTime"))
@@ -157,8 +215,10 @@ class RaceHistory:
                     info["previous_lap_delta"] = abs(delta)
                 if not self.previous_lap or lap_no >= self.previous_lap[0]:
                     self.previous_lap = (lap_no, seconds)
-        if kind == "INCIDENT_AFTERMATH" and m.get("kind") == "stopped":
-            self.stopped = True
+        if kind == "INCIDENT_AFTERMATH" and m.get("kind") in {"off_track", "rejoined", "stopped"}:
+            self.position_check = None
+            if m.get("kind") == "stopped":
+                self.stopped = True
         if kind == "BACK_UNDER_WAY" and self.stopped:
             self.stopped = False
             self.returned = True

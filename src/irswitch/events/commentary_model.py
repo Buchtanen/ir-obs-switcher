@@ -19,6 +19,7 @@ import aiohttp
 
 from irswitch.events.commentary_grounding import free_grounding_reasons
 from irswitch.events.commentary_microplan import M2_SYSTEM, Microplan, digest
+from irswitch.events.director_analysis import allows_two, comparison
 from irswitch.events.director_brief import SYSTEM, build_brief
 from irswitch.events.director_delivery import brief_57, check_57, system_57
 from irswitch.events.director_story import STORY_SYSTEM, story_packet, story_reasons
@@ -128,6 +129,19 @@ class ModelClient:
                 pass  # A diagnostic callback cannot change speech decisions.
 
     def _speech_key(self, plan: Microplan) -> str:
+        if plan.beat_id == "FIELD_FACT" and plan.race_fields and self._settings().uses_57:
+            insight = comparison(plan)
+            if insight:
+                # One follow-up per subject, lap and reference, independent of clock jitter.
+                return digest(
+                    (
+                        plan.session_id,
+                        plan.actors,
+                        plan.story_fields,
+                        plan.input_fields,
+                        insight["reference"],
+                    )
+                )
         return digest((plan.session_id, plan.correlation_id, [text for _, text in plan.facts]))
 
     def was_spoken(self, plan: Microplan) -> bool:
@@ -275,8 +289,11 @@ class ModelClient:
     def _body(
         self, cfg: ModelSettings, plan: Microplan, *, story: dict[str, Any] | None = None
     ) -> dict[str, Any]:
+        story_budget = 512
         if cfg.uses_story:
             packet = story if story is not None else self._story(plan, cfg)
+            if cfg.uses_57 and "comparison" not in packet and plan.beat_id != "FINISH":
+                story_budget = 256
             system = system_57(packet) if cfg.uses_57 else STORY_SYSTEM
             user = json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         elif cfg.uses_brief:
@@ -320,13 +337,9 @@ class ModelClient:
             "temperature": 0.65 if cfg.uses_story else 0.3 if cfg.provider == "remote" else 0.2,
             "top_p": 1 if cfg.provider == "remote" else 0.8,
             "max_tokens": (
-                256
-                if cfg.uses_57 and plan.beat_id != "FINISH"
-                else (
-                    512
-                    if cfg.uses_brief or cfg.uses_story
-                    else 192 if cfg.provider == "remote" else cfg.max_tokens
-                )
+                story_budget
+                if cfg.uses_brief or cfg.uses_story
+                else 192 if cfg.provider == "remote" else cfg.max_tokens
             ),
             "reasoning_effort": "none",
             "n": 1,
@@ -411,7 +424,7 @@ class ModelClient:
                 if candidates[0]["style_id"] != "natural":
                     raise ModelFailure("response_shape")
                 content = candidates[0]["text"]
-            limit = 320 if cfg.uses_57 and plan.beat_id == "FINISH" else 200
+            limit = 320 if cfg.uses_57 and allows_two(plan) else 200
             if not isinstance(content, str) or not content.strip() or len(content) > limit:
                 raise ModelFailure("response_shape")
             return " ".join(content.split())
@@ -574,9 +587,7 @@ class ModelClient:
             row["modelReported"] = str(response.get("model", ""))[:128]
             row["strictWouldAccept"] = plan.accepts(text)
             if cfg.effective_wording_policy != "strict":
-                shape_reasons = free_wording_reasons(
-                    text, recap=cfg.uses_57 and plan.beat_id == "FINISH"
-                )
+                shape_reasons = free_wording_reasons(text, recap=cfg.uses_57 and allows_two(plan))
                 if shape_reasons:
                     row["shapeReasons"] = shape_reasons
                     raise ModelFailure("speech_shape_rejected")

@@ -321,7 +321,11 @@ def _roles(text: str, plan: Microplan) -> list[str]:
 
 
 def story_reasons(
-    text: str, plan: Microplan, *, current: dict[str, Any] | None = None
+    text: str,
+    plan: Microplan,
+    *,
+    current: dict[str, Any] | None = None,
+    allow_leading_gain: bool = False,
 ) -> list[str]:
     """Bounded factual checks. No supplied or accepted sentence list."""
     values = current if current is not None else _current(plan)
@@ -334,7 +338,7 @@ def story_reasons(
     if len(text.split()) > 24:
         reasons.append("word_limit")
     if _UNSUPPORTED.search(text) or (
-        kind not in {"PIT_ENTRY", "PIT_EXIT"}
+        kind not in {"PIT_ENTRY", "PIT_EXIT", "PIT_STOPPED", "PIT_OUTCOME"}
         and re.search(r"\bpit (?:stop|lane|road)\b", text, re.I)
     ):
         reasons.append("unsupported_story")
@@ -353,6 +357,12 @@ def story_reasons(
                     + re.escape(plan.actors[1][1])
                     + r" by\s+$",
                     before,
+                    re.I,
+                )
+            if not gain and allow_leading_gain:
+                gain = re.match(
+                    r"\s+(?:gain(?:ed)?|clawed back|made up|shaved off)\b",
+                    text[interval.end() :],
                     re.I,
                 )
             expected = values.get("gap_reduction_seconds" if gain else "gap_seconds")

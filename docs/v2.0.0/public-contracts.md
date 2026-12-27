@@ -63,7 +63,7 @@ NarrativeMailbox capacity is deliberately not public config in v2. Its fixed `64
 
 The packaged contract extends the frozen table above. Remote HTTPS is available only through the explicit provider setting. Director 5.6 uses whole input-derived variants for `experimental_free`. The separate opt-in `director_story` sends structured relationships and relevant playback history, with independent checks on the returned sentence. It requires the enabled remote model and Director 5.6. Other combinations resolve to strict wording.
 
-[Director 5.7](../dokumentace/inflight/README.md#director-57) requires enabled remote generation and `director_56=true`. The optional event projection `director57` and microplan race fields carry observed facts only. Older consumers may ignore the extension. Previous settings and default behavior remain valid.
+[Director 5.7](../dokumentace/inflight/README.md#director-57) requires enabled remote generation and `director_56=true`. The optional event projection `director57` and microplan race fields carry observed facts and their computed relationships. Optional fields include `baseline_position`, `prior_check_seconds` between matching observations, formatted `prior_lap_time`, and the numeric markers `pit_checkpoint` and `pit_result`. Neither pit marker establishes service duration. Older consumers may ignore the extension. Previous settings and default behavior remain valid.
 
 | Key | Type | Default | Allowed | Unit | Apply boundary |
 | --- | --- | --- | --- | --- | --- |
