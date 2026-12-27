@@ -180,6 +180,54 @@ def _incident_points(raw: object) -> int | None:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and 1 <= raw <= 1000 else None
 
 
+def _three_car_plan(
+    accepted: FrozenAcceptedEvent, batch: FrozenAcceptedEventBatch, subject: str
+) -> Microplan | None:
+    """Speak only the order confirmed by both relations in one race observation."""
+    e = thaw_envelope(accepted.envelope)
+    m = e.metrics
+    position = _place(m.get("heroPosition"))
+    front, rear = _name(m.get("frontTargetName")), _name(m.get("rearTargetName"))
+    indices = [m.get(k) for k in ("heroCarIdx", "frontTargetCarIdx", "rearTargetCarIdx")]
+    if (
+        e.mode != "RACE"
+        or e.phase not in {"ENTER", "ACTIVE", "UPDATE", "COMPACT"}
+        or position is None
+        or _place(m.get("position")) != position
+        or _place(m.get("frontTargetPosition")) != position - 1
+        or _place(m.get("rearTargetPosition")) != position + 1
+        or not front
+        or not rear
+        or len({subject.casefold(), front.casefold(), rear.casefold()}) != 3
+        or any(type(i) is not int or i < 0 for i in indices)
+        or len(set(indices)) != 3
+        or str(indices[0]) != e.subject.car_id
+        or not _positive(m.get("frontGap"))
+        or not _positive(m.get("rearGap"))
+    ):
+        return None
+    lines = (
+        f"{subject} holds P{position} with {front} ahead and {rear} behind.",
+        f"{front} ahead, {rear} behind, {subject} holds P{position}.",
+        f"In P{position}, {subject} is between {front} ahead and {rear} behind.",
+    )
+    return Microplan(
+        event_id=accepted.event_id,
+        beat_id=e.event_type,
+        revision=accepted.sequence,
+        session_id=batch.session_id,
+        correlation_id=e.correlation_id or accepted.event_id,
+        expires_ms=int(e.monotonic_ms) + 5000,
+        subject=subject,
+        actors=tuple(
+            (str(i), name) for i, name in zip(indices, (subject, front, rear), strict=True)
+        ),
+        facts=((f"{accepted.event_id}:claim:0", lines[0]),),
+        allowed=lines,
+        input_fields=(("current_position", position),),
+    )
+
+
 def _spoken_number(value: int) -> str:
     small = (
         "zero",
@@ -211,7 +259,7 @@ def _spoken_number(value: int) -> str:
 
 
 def plan_from_accepted(
-    accepted: FrozenAcceptedEvent, batch: FrozenAcceptedEventBatch
+    accepted: FrozenAcceptedEvent, batch: FrozenAcceptedEventBatch, *, director_56: bool = False
 ) -> Microplan | None:
     """Project explicitly mapped source facts, never overlay copy or raw event JSON.
 
@@ -240,6 +288,8 @@ def plan_from_accepted(
     target = target or _name(envelope.metrics.get("targetName"))
     kind = envelope.event_type
     metrics = envelope.metrics
+    if kind == "BATTLE_FOR_POSITION":
+        return _three_car_plan(accepted, batch, subject) if director_56 else None
     claims: tuple[str, ...]
     if kind in {"PERSONAL_BEST", "LAP_COMPLETE"}:
         lap_time = _positive(metrics.get("lapTime"))
@@ -460,6 +510,14 @@ def plan_from_accepted(
                     )
     if kind == "INCIDENT_AFTERMATH":
         input_fields.append(("aftermath_state", str(metrics.get("kind"))))
+        if director_56 and aftermath in {"rolling", "off_track"}:
+            added = _incident_points(metrics.get("value"))
+            tally = _incident_points(metrics.get("total"))
+            if added is not None and tally is not None and added <= tally:
+                state = "moving" if aftermath == "rolling" else "off the track"
+                input_fields.append(("incident_points_total", tally))
+                fact_texts.append(f"The incident point total is {tally}.")
+                allowed = (f"{subject} is {state}, with the incident point total now at {tally}.",)
     if kind == "BACK_UNDER_WAY":
         input_fields.append(("previously_stopped", 1))
     if kind == "INCIDENT":

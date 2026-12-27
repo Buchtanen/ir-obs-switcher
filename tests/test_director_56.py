@@ -59,7 +59,9 @@ def event(
 
 
 def send(rt, batch, active=True):
-    pub = adapt_batch_for_shadow(batch, narrative_run_active=active)
+    pub = adapt_batch_for_shadow(
+        batch, narrative_run_active=active, director_56=rt._director_56_enabled()
+    )
     assert pub
     for i, part in enumerate(
         partition_context_batches(

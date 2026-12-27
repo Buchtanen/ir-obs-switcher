@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -162,6 +163,111 @@ def initial_state() -> SwitchState:
         last_switch_ts=None,
         reason="initial",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ready, estimate, start_at, delay, after_quit, stop_at",
+    [
+        (True, 12.0, 11_000, 10, "gone", 26_000),
+        (True, 15.2, 13_000, 10, "gone", 26_000),
+        (False, 12.0, None, 10, "gone", None),
+        (False, 15.2, None, 10, "gone", None),
+        (True, 15.2, 13_000, 30, "gone", 46_000),
+        (True, 15.2, 13_000, 10, "lingering", 26_000),
+        (True, 15.2, 13_000, 30, "resume", None),
+        (True, 15.2, 13_000, 30, "other_stream", None),
+        (True, 15.2, 13_000, 30, "new_output", None),
+        (True, 15.2, 13_000, 30, "fast_swap", None),
+        (True, 15.2, 13_000, 30, "sdk_dropout", None),
+    ],
+)
+async def test_vr_loading_and_quit_only_operate_on_ready_and_active_outputs(
+    config: AppConfig,
+    mock_reader: MagicMock,
+    mock_obs: MagicMock,
+    state_machine: StateMachine,
+    initial_state: SwitchState,
+    monkeypatch: pytest.MonkeyPatch,
+    ready: bool,
+    estimate: float,
+    start_at: int | None,
+    delay: int,
+    after_quit: str,
+    stop_at: int | None,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("irswitch.main.get_app_config", lambda: None)
+    monkeypatch.setattr("irswitch.main.get_current_state", lambda: None)
+    config = replace(
+        config,
+        auto_start_broadcast=True,
+        auto_start_at_percent=80,
+        default_loading_time_seconds=estimate,
+        auto_stop_stream=True,
+        stop_stream_after_seconds=delay,
+        poll_hz=50,
+    )
+    set_event_log(EventLog(max_size=50))
+    elapsed = 0
+    active = False
+    actions = []
+    monkeypatch.setattr("irswitch.main.now_ms", lambda: 100_000 + elapsed)
+
+    async def read_mode():
+        nonlocal elapsed, active
+        elapsed += 1000
+        resumed = after_quit in {"resume", "sdk_dropout"} and elapsed >= 35_000
+        mock_reader.is_process_running.return_value = (
+            elapsed < 16_000 or after_quit in {"lingering", "sdk_dropout"} or resumed
+        )
+        mock_reader.is_connected.return_value = 13_000 <= elapsed < 16_000 or resumed
+        if after_quit == "other_stream" and elapsed in {34_000, 36_000}:
+            active = elapsed == 36_000
+        if elapsed < 13_000:
+            return None
+        if elapsed < 16_000 or resumed:
+            return DrivingMode.RACE
+        return DrivingMode.QUIT if elapsed == 16_000 and after_quit != "sdk_dropout" else None
+
+    async def start():
+        nonlocal active
+        actions.append(("start", elapsed))
+        active = True
+        return True
+
+    async def stop():
+        nonlocal active
+        actions.append(("stop", elapsed))
+        active = False
+        return True
+
+    mock_reader.read_mode.side_effect = read_mode
+    mock_obs.is_broadcast_ready.return_value = ready
+    mock_obs.is_stream_selected.return_value = (ready, ready)
+
+    def status():
+        if after_quit == "fast_swap" and elapsed >= 17_000:
+            return True, elapsed - 16_500
+        if after_quit == "new_output" and elapsed >= 40_000:
+            return True, elapsed - 40_000
+        return active, elapsed - start_at if active and start_at is not None else None
+
+    mock_obs.get_stream_status.side_effect = status
+    mock_obs.start_stream.side_effect = start
+    mock_obs.stop_stream.side_effect = stop
+    task = asyncio.create_task(
+        main_loop(config, mock_reader, mock_obs, state_machine, initial_state)
+    )
+    try:
+        await wait_until(lambda: elapsed >= 49_000, timeout=5.0)
+    finally:
+        await _cancel_task(task)
+    expected = [("start", start_at)] if start_at is not None else []
+    if stop_at is not None:
+        expected.append(("stop", stop_at))
+    assert actions == expected
 
 
 @pytest.mark.asyncio

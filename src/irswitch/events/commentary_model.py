@@ -241,7 +241,14 @@ class ModelClient:
     def _body(self, cfg: ModelSettings, plan: Microplan) -> dict[str, Any]:
         if cfg.uses_brief:
             system = SYSTEM
-            user = build_brief(plan).prompt()
+            now_ms = round(self._clock() * 1000)
+            openings = tuple(
+                row["text"]
+                for row in self._played_context
+                if row["session_id"] == plan.session_id
+                and 0 <= now_ms - row["played_mono_ms"] <= 120_000
+            )[-3:]
+            user = build_brief(plan).prompt(openings)
         elif cfg.provider == "remote":
             system = M2_SYSTEM
             now_ms = round(self._clock() * 1000)

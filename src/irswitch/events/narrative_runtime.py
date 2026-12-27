@@ -2606,8 +2606,8 @@ class NarrativeRuntime:
             raw_plan = (self._utterance or {}).get("microplan")
             if isinstance(raw_plan, dict):
                 played = Microplan.from_dict(raw_plan)
-                if self._director_56_enabled() and played.beat_id == "HUNTING":
-                    self._memory.spoken_trend = None if played.input_fields else played
+                if self._director_56_enabled():
+                    self._memory.played(played, int(command.enqueued_mono_ms))
                 if self._on_microplan_spoken is not None:
                     self._on_microplan_spoken(played)
             self._lane = "speaking"

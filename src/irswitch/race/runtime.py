@@ -1207,6 +1207,9 @@ class RaceRuntime:
         publication = adapt_batch_for_shadow(
             batch,  # type: ignore[arg-type]
             narrative_run_active=bool(self._overlay_settings().commentary.enabled),
+            director_56=bool(
+                self._commentary_model and self._commentary_model.settings().director_56
+            ),
         )
         if publication is not None and self._speech_draft_cache is not None:
             self._speech_draft_cache.observe_publication(publication)

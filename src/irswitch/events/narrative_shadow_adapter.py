@@ -36,6 +36,7 @@ def adapt_batch_for_shadow(
     batch: FrozenAcceptedEventBatch,
     *,
     narrative_run_active: bool = False,
+    director_56: bool = False,
 ) -> AdaptedPublication | None:
     """Adapt commentary-audience accepted events into one shadow publication.
 
@@ -67,8 +68,8 @@ def adapt_batch_for_shadow(
             continue
         fact_id = f"fact:shadow:{batch.stream_sequence}:{accepted.source_ordinal}:{index}"
         try:
-            microplan = plan_from_accepted(accepted, batch)
             envelope = thaw_envelope(accepted.envelope)
+            microplan = plan_from_accepted(accepted, batch, director_56=director_56)
             payload = {
                 "sourceIdentity": {
                     "mode": envelope.mode,

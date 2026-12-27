@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field, replace
 
 from irswitch.contracts.context import ContextBatchPart
@@ -9,7 +10,7 @@ from irswitch.events.commentary_microplan import Microplan
 from irswitch.events.story_director import DirectorCandidate
 
 POSITIONS = {"POSITION_GAINED", "POSITION_LOST"}
-BATTLES = {"HUNTING", "HUNTED", "SIDE_BY_SIDE", "ATTACK_RANGE", "APPROACH"}
+BATTLES = {"HUNTING", "HUNTED", "SIDE_BY_SIDE", "ATTACK_RANGE", "APPROACH", "BATTLE_FOR_POSITION"}
 Current = dict[tuple[str, str], Microplan]
 PURSUIT_UPDATES = {"ACTIVE", "UPDATE", "COMPACT"}
 
@@ -35,10 +36,12 @@ def update_battle(incumbent: Microplan, fresh: Microplan, *, phase: str) -> Micr
 
 def priority(plan: Microplan) -> int:
     if plan.beat_id == "FINISH":
-        return 6
+        return 7
     if plan.beat_id in {"SESSION_FLAG", "INCIDENT", "INCIDENT_AFTERMATH"}:
-        return 5
+        return 6
     if plan.beat_id in POSITIONS:
+        return 5
+    if plan.beat_id in {"BATTLE_FOR_POSITION", "SIDE_BY_SIDE"}:
         return 4
     if plan.beat_id in BATTLES:
         return 3
@@ -65,6 +68,69 @@ class DirectorMemory:
     positions: dict[str, Microplan] = field(default_factory=dict)
     attempts: dict[str, int] = field(default_factory=dict)
     spoken_trend: Microplan | None = None
+    recent: deque[tuple[int, Microplan]] = field(default_factory=lambda: deque(maxlen=32))
+    finished_session: str | None = None
+
+    def played(self, plan: Microplan, now: int) -> None:
+        """Only playback acceptance advances the editorial history."""
+        self.recent.append((now, plan))
+        if plan.beat_id == "FINISH":
+            self.finished_session = plan.session_id
+        if plan.beat_id == "HUNTING":
+            self.spoken_trend = None if plan.input_fields else plan
+
+    def repeats(self, plan: Microplan, now: int) -> bool:
+        """Detector re-entry alone does not make the same observation news."""
+        kind = plan.beat_id
+        if self.finished_session == plan.session_id and kind in BATTLES | {
+            "FIELD_FACT",
+            "LAP_COMPLETE",
+            "PERSONAL_BEST",
+        }:
+            return True
+        fields = dict(plan.input_fields)
+        for at, previous in reversed(self.recent):
+            age = now - at
+            if previous.session_id != plan.session_id or age < 0:
+                continue
+            # A long timing call can occupy the voice just as a duel resolves.
+            if (
+                kind == "LAP_COMPLETE"
+                and age < 60_000
+                and previous.subject == plan.subject
+                and previous.beat_id in BATTLES
+            ):
+                return True
+            if previous.actors != plan.actors or previous.beat_id != kind:
+                continue
+            old = dict(previous.input_fields)
+            if kind == "FIELD_FACT" and "current_position" in fields:
+                if "current_position" not in old:
+                    continue
+                return age < 150_000 and fields["current_position"] == old.get("current_position")
+            if kind == "LAP_COMPLETE":
+                if age < 150_000 and fields.get("lap_time") == old.get("lap_time"):
+                    return True
+                continue
+            if kind == "INCIDENT_AFTERMATH":
+                return (
+                    age < 60_000
+                    and fields.get("aftermath_state") in {"rolling", "off_track"}
+                    and fields["aftermath_state"] == old.get("aftermath_state")
+                )
+            if kind == "HUNTING" and "gap_seconds" in fields:
+                if "gap_seconds" not in old:
+                    return False
+                # Keep a meaningful measured gain, even during the repeat window.
+                return (
+                    age < 75_000 and float(old["gap_seconds"]) - float(fields["gap_seconds"]) < 0.25
+                )
+            if kind in {"HUNTING", "HUNTED", "APPROACH", "BATTLE_FOR_POSITION"}:
+                return age < 75_000 and fields.get("current_position") == old.get(
+                    "current_position"
+                )
+            return False
+        return False
 
     def permit(self, plan: Microplan) -> bool:
         key = plan.digest
@@ -99,6 +165,8 @@ class DirectorMemory:
 
     def clear(self) -> None:
         self.spoken_trend = None
+        self.recent.clear()
+        self.finished_session = None
         self.positions.clear()
         self.attempts.clear()
         self.offers.clear()
@@ -173,7 +241,7 @@ class DirectorMemory:
             self.pending.clear()
             self.returning = False
         return max(
-            (o for o in pool if o.valid(current, now)),
+            (o for o in pool if o.valid(current, now) and not self.repeats(o.plan, now)),
             key=lambda o: (priority(o.plan), o.candidate.candidate_order.key()),
             default=None,
         )

@@ -12,6 +12,21 @@ Pokud se v témže souboji dvojice jezdců (`HUNTING`, fáze `ACTIVE`, `UPDATE` 
 
 Jakmile přehrávač přijme větu o přibližování bez čísla, další průběžné aktualizace stejné dvojice do konce původní platnosti nevyvolají nový požadavek na komentář. Změnu soupeře nebo ukončení souboje zpracuje režie ihned.
 
+V závodě má potvrzené pořadí tří jezdců (`BATTLE_FOR_POSITION`) přednost před samostatným hlášením o útoku nebo tlaku. Jsou potřeba tři různí jezdci, sousední pozice a oba kladné odstupy z téže události. Změna pozice má vyšší prioritu. U pohybu nebo výjezdu mimo trať po incidentu smí zaznít celkový počet trestných bodů, pokud zdroj dodá platný přírůstek i součet.
+
+Paměť se mění, až když přehrávač přijme větu. Změna identifikátoru souboje sama o sobě nestačí k novému hlášení.
+
+| Situace | Kdy dostane znovu prostor |
+|---|---|
+| Stejný útok, přibližování, tlak nebo pořadí trojice | Po 75 s. Při stíhání může dřív zaznít první změřený odstup nebo zisk alespoň 0,25 s. |
+| Stejná průběžná pozice nebo stejný čas běžného kola | Po 150 s. Změna čísla kola sama o sobě nestačí k opakování pozice. |
+| Stejný stav pohybu nebo jízdy mimo trať po incidentu | Po 60 s. Změna stavu se vyhodnotí hned. |
+| Běžný čas kola během souboje | Nejdříve 60 s po hlášení souboje téhož jezdce. Osobní rekord a změna pozice mohou zaznít hned. |
+
+Po dojezdu se pro danou relaci potlačí běžné údaje o pořadí, kolech a soubojích. Vlajky a incidenty zůstávají způsobilé.
+
+Při zmenšení odstupu za stejným soupeřem může režie místo dvou dlouhých desetinných údajů nabídnout ověřené meze. Například při zisku 0,407 s a odstupu 0,336 s lze říct „získal přes čtyři desetiny a je do půl sekundy“. Při přesně 0,400 s zisku se tato věta nesmí použít. Grafika si zachová vlastní přesnost.
+
 ### Formulace
 
 Pro generování A/B/C použij funkční vzdálené připojení podle [návodu k modelu](../../v2.0.0/remote-commentary-microplan.md). V existující sekci uprav následující klíče a zachovej nastavení HTTPS adresy, modelu a proměnné s klíčem.
@@ -27,7 +42,7 @@ mode = shadow
 
 **Pozor na živý výběr tématu.** `shadow` oddělí jen výstup modelu. Režie může dál vybírat připravené věty pro hlas. První kontrolu proveď mimo vysílání. Použij `mode = live` až po vyhodnocení vět. Návrat k původní režii provedeš nastavením `director_56 = false` a obnovením původních voleb modelu.
 
-Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro běžnou parafrázi nebo C pro živější formulaci souboje. Model smí vrátit jednu anglickou větu do 24 slov. Rozpočet 512 tokenů je pevný. I parafráze se musí shodovat s některou z povolených vět pro aktuální podklad. Při přibližování, jízdě pod tlakem i souboji bok po boku zůstávají pevné role jezdců, čísla a jednotky. Při odmítnutí může zaznít připravená věta ze stejného platného podkladu. Profil D s volnými metaforami není k dispozici.
+Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro běžnou aktualizaci nebo C pro živější formulaci souboje. Model dostane až tři ověřené varianty a vybere jednu anglickou větu do 24 slov. Pokud existuje jiná možnost, režie vynechá začátky posledních tří přijatých vět z posledních 120 s. Starší údaje se do výběru formulací nekopírují. Rozpočet 512 tokenů je pevný. Role jezdců, čísla a jednotky se kontrolují proti platnému podkladu. Při odmítnutí může zaznít připravená věta ze stejného podkladu.
 
 ### Test ve VR
 
@@ -52,8 +67,10 @@ backend = supertonic
 Pro zkoušku bez iRacingu používá `--mock` v umělé telemetrii fiktivního jezdce jménem Morgan. Skutečný seznam jezdců se do ní nepřenáší. Použij [samostatný testovací profil](../../../README.md#race-overlay-obs-browser-source). Podle nastavení může služba i při `--mock` volat LLM, přehrát hlas přes TTS a ovládat OBS.
 
 1. Po změně INI načti konfiguraci přes `POST /config/reload`. Ve scéně VR ponech OBS Browser Source na `http://127.0.0.1:17321/overlay` s rozlišením 1920×1080 a použij **Refresh cache of current page**. Přípona `?v=1.2.22` v adresách JS a CSS slouží jen k obnově mezipaměti.
-2. V červené hlavičce zkontroluj podle dostupnosti třídu, trať, fázi a kolo. V5 zobrazuje jedno hlavní hlášení a při souboji společnou tabulku s pozicemi a odstupy. Grafika čerpá z telemetrie a událostí na `/ws/overlay` včetně `STATE_SNAPSHOT`. Funguje i bez LLM.
+2. Ve vlastnostech zdroje zkontroluj vlastní CSS. Staré pravidlo `body > :not(#sysinfo-widget)` s `display: none` skryje celý panel `#broadcast`. Průhledné pozadí může zůstat. Aktivuj scénu VR s dostupnou telemetrií a zkontroluj přímo v náhledu OBS červenou hlavičku s třídou, tratí, fází a kolem. Při souboji ověř společnou tabulku s pozicemi a odstupy. Grafika čerpá z `/ws/overlay` včetně `STATE_SNAPSHOT` a funguje i bez LLM.
 3. V [diagnostice komentáře](../../../API.md#get-apicommentaryruntime) zkontroluj stav konfigurace a hlasu. V krátké nahrávce ověř, že je současně vidět grafika a slyšet Supertonic. Samotné přijetí věty k přehrání slyšitelnost nepotvrzuje.
+
+Pro zkoušku mimo vysílání ponech `[switching] auto_start_broadcast` a `auto_stop_stream` vypnuté. Před závodem zkontroluj obě volby přímo v profilu použitém při startu. Pro automatický přenos vyber vysílání v OBS a spusť switcher před iRacingem. Po ukončení simulátoru se čeká na stav `QUIT` a interval `stop_stream_after_seconds`. Dojezd do cíle sám přenos neukončuje. [Podrobnosti k automatice](../../../CONFIG.md#auto_start_broadcast-výchozí-false).
 
 **Návrat k Pit Wall V4.** V témže profilu ponech `v2_payload = true` a uprav následující volby. Pro světlý Pit Wall lze zvolit `pit_wall_light`. Znovu načti konfiguraci a obnov zdroj.
 

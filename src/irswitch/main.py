@@ -63,6 +63,7 @@ from irswitch.util.hotkeys import (
     was_hotkey_pressed_recently,
 )
 from irswitch.util.loading_tracker import (
+    IN_SIM_MODES,
     LoadingTimeTracker,
     decide_process_loading_clock,
     should_start_process_loading_clock,
@@ -205,6 +206,58 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+async def _stop_after_quit(
+    config: AppConfig, obs_client: ObsClient, event_log: EventLog, expected_duration_ms: float
+) -> None:
+    """Check the current output once when its own QUIT deadline expires."""
+    is_streaming, duration_ms = await obs_client.get_stream_status()
+    # Do not stop a different broadcast started during the wait, even if an
+    # intervening disconnect hid the OBS stop/start edge.
+    if is_streaming and duration_ms is not None and duration_ms + 1000 < expected_duration_ms:
+        logger.info("Skipping previous QUIT timer for a newer OBS stream")
+        return
+    if is_streaming:
+        success = await obs_client.stop_stream()
+        if success:
+            logger.info(f"Auto-stopped stream {config.stop_stream_after_seconds}s after QUIT")
+            await event_log.add_event(
+                "stream_stopped",
+                f"Stream stopped automatically {config.stop_stream_after_seconds}s after QUIT (was running)",
+                {
+                    "reason": "auto_stop_quit",
+                    "was_streaming": True,
+                    "delay_seconds": config.stop_stream_after_seconds,
+                },
+            )
+        else:
+            logger.warning("Failed to auto-stop stream after QUIT")
+            await event_log.add_event(
+                "stream_stop_failed",
+                f"Failed to auto-stop stream {config.stop_stream_after_seconds}s after QUIT",
+                {
+                    "reason": "auto_stop_quit",
+                    "was_streaming": True,
+                    "error": "stop_failed",
+                },
+            )
+    else:
+        logger.debug("Stream not running, skipping auto-stop")
+        await event_log.add_event(
+            "stream_stop_skipped",
+            f"Stream stop skipped: not running {config.stop_stream_after_seconds}s after QUIT",
+            {
+                "reason": "auto_stop_quit",
+                "was_streaming": False,
+                "delay_seconds": config.stop_stream_after_seconds,
+            },
+        )
+
+    try:
+        get_stream_chapter_tracker().prepare_vod_flush()
+    except Exception:
+        logger.exception("Failed arming YouTube VOD chapter flush after QUIT")
+
+
 async def main_loop(
     config: AppConfig,
     reader: IRacingReader,
@@ -231,6 +284,7 @@ async def main_loop(
     # Track previous mode to detect loading�active transitions
     prev_iracing_mode: DrivingMode | None = None
     prev_was_loading_process = False
+    process_was_running = False
 
     # Loading tracker
     loading_tracker = LoadingTimeTracker(
@@ -244,7 +298,8 @@ async def main_loop(
 
     # Auto-stop stream tracking
     quit_detected_ts: float | None = None
-    stream_stopped_after_quit = False
+    pending_stop_since: float | None = None
+    duration_at_quit_ms = 0
     quit_reset_active = False  # Flag to prevent QUIT mode after reset
     quit_reset_disconnect_ts: float | None = (
         None  # Timestamp when iRacing disconnected after QUIT reset
@@ -265,6 +320,7 @@ async def main_loop(
     )
     # OBS streaming edge → refresh YouTube liveBroadcast status (title/status/privacy)
     last_obs_streaming: bool | None = None
+    last_obs_duration_ms: int | None = None
     loop_background_tasks = TaskRegistry()
 
     event_log = get_event_log()
@@ -311,13 +367,27 @@ async def main_loop(
             # Update tracking
             prev_was_loading_process = is_loading
 
-            # Start loading clock when the sim process appears (SDK not connected yet).
-            # Duration is recorded later on the first in-sim OBS scene, not at auto-start.
-            if should_start_process_loading_clock(
-                process_running=iracing_process_running,
-                sdk_connected=sdk_connected,
-                already_tracking=loading_tracker.is_loading() or loading_start_ts is not None,
-                quitting=False,
+            # An SDK drop or a lingering sim process after QUIT is not a new load.
+            process_started = iracing_process_running and not process_was_running
+            process_was_running = iracing_process_running
+            if process_started and iracing_mode not in {DrivingMode.QUIT, DrivingMode.RESTART}:
+                pending_stop_since = None
+                if quit_detected_ts is not None or quit_reset_active:
+                    quit_detected_ts = None
+                    quit_reset_active = False
+                    quit_reset_disconnect_ts = None
+                    last_valid_mode = None
+            if (
+                process_started
+                and last_valid_mode is None
+                and should_start_process_loading_clock(
+                    process_running=iracing_process_running,
+                    sdk_connected=sdk_connected,
+                    already_tracking=loading_tracker.is_loading() or loading_start_ts is not None,
+                    quitting=quit_reset_active
+                    or quit_detected_ts is not None
+                    or iracing_mode in {DrivingMode.QUIT, DrivingMode.RESTART},
+                )
             ):
                 loading_start_ts = now_ms()
                 auto_start_scheduled_ts = None
@@ -415,7 +485,7 @@ async def main_loop(
             if quit_reset_active:
                 # After reset, ignore QUIT mode until iRacing actually disconnects and stays disconnected
                 # Check if iRacing is actually disconnected (not just QUIT mode)
-                if not reader.is_connected():
+                if not sdk_connected and not iracing_process_running and iracing_mode is None:
                     # iRacing disconnected - start tracking disconnect time
                     if quit_reset_disconnect_ts is None:
                         quit_reset_disconnect_ts = now_ms()
@@ -424,13 +494,11 @@ async def main_loop(
                         # iRacing has been disconnected for 2+ seconds - clear reset flag
                         quit_reset_active = False
                         quit_detected_ts = None
-                        stream_stopped_after_quit = False
                         quit_reset_disconnect_ts = None
                 elif iracing_mode is not None and iracing_mode != DrivingMode.QUIT:
                     # Mode changed away from QUIT to something else (e.g., IDLE, RACE) - clear reset flag
                     quit_reset_active = False
                     quit_detected_ts = None
-                    stream_stopped_after_quit = False
                     quit_reset_disconnect_ts = None
                 else:
                     # Still in QUIT mode (or None after reset), but we've reset - treat as disconnected
@@ -443,59 +511,13 @@ async def main_loop(
             if iracing_mode == DrivingMode.QUIT and not quit_reset_active:
                 if quit_detected_ts is None:
                     quit_detected_ts = now_ms()
-                    stream_stopped_after_quit = False
+                    if config.auto_stop_stream and last_obs_streaming is True:
+                        pending_stop_since = quit_detected_ts
+                        duration_at_quit_ms = last_obs_duration_ms or 0
                     logger.debug("QUIT detected, starting reset timer")
 
                 elapsed_ms = now_ms() - quit_detected_ts
                 quit_reset_seconds = 15  # Always reset QUIT after 15 seconds
-
-                # Auto-stop stream logic (if enabled)
-                if config.auto_stop_stream and not stream_stopped_after_quit:
-                    if elapsed_ms >= config.stop_stream_after_seconds * 1000:
-                        is_streaming, _ = await obs_client.get_stream_status()
-                        if is_streaming:
-                            success = await obs_client.stop_stream()
-                            if success:
-                                logger.info(
-                                    f"Auto-stopped stream {config.stop_stream_after_seconds}s after QUIT"
-                                )
-                                await event_log.add_event(
-                                    "stream_stopped",
-                                    f"Stream stopped automatically {config.stop_stream_after_seconds}s after QUIT (was running)",
-                                    {
-                                        "reason": "auto_stop_quit",
-                                        "was_streaming": True,
-                                        "delay_seconds": config.stop_stream_after_seconds,
-                                    },
-                                )
-                            else:
-                                logger.warning("Failed to auto-stop stream after QUIT")
-                                await event_log.add_event(
-                                    "stream_stop_failed",
-                                    f"Failed to auto-stop stream {config.stop_stream_after_seconds}s after QUIT",
-                                    {
-                                        "reason": "auto_stop_quit",
-                                        "was_streaming": True,
-                                        "error": "stop_failed",
-                                    },
-                                )
-                        else:
-                            logger.debug("Stream not running, skipping auto-stop")
-                            await event_log.add_event(
-                                "stream_stop_skipped",
-                                f"Stream stop skipped: not running {config.stop_stream_after_seconds}s after QUIT",
-                                {
-                                    "reason": "auto_stop_quit",
-                                    "was_streaming": False,
-                                    "delay_seconds": config.stop_stream_after_seconds,
-                                },
-                            )
-
-                        stream_stopped_after_quit = True
-                        try:
-                            get_stream_chapter_tracker().prepare_vod_flush()
-                        except Exception:
-                            logger.exception("Failed arming YouTube VOD chapter flush after QUIT")
 
                 # Reset QUIT to CONNECTING after 15 seconds (regardless of stream status)
                 if elapsed_ms >= quit_reset_seconds * 1000:
@@ -510,14 +532,24 @@ async def main_loop(
                     iracing_mode = None
                     # Reset QUIT tracking
                     quit_detected_ts = None
-                    stream_stopped_after_quit = False
                     last_valid_mode = None  # Clear last_valid_mode after QUIT reset
             elif iracing_mode is not None and iracing_mode != DrivingMode.QUIT:
                 # Reset QUIT tracking when not in QUIT mode (but not when None after reset)
                 # Only clear if iRacing is actually connected and in a non-QUIT mode
                 quit_detected_ts = None
-                stream_stopped_after_quit = False
                 quit_reset_active = False
+
+            # The safe scene resets after 15s. Its lifetime must not truncate
+            # the configured stop delay, which can be longer than that.
+            if not config.auto_stop_stream or actual_iracing_mode not in (None, DrivingMode.QUIT):
+                pending_stop_since = None
+            if pending_stop_since is not None:
+                stop_elapsed_ms = now_ms() - pending_stop_since
+                if stop_elapsed_ms >= config.stop_stream_after_seconds * 1000:
+                    pending_stop_since = None
+                    await _stop_after_quit(
+                        config, obs_client, event_log, duration_at_quit_ms + stop_elapsed_ms
+                    )
 
             # Reset RESTART mode when entering LOBBY (active game lobby)
             # But NOT when transitioning from loading screen (None → LOBBY)
@@ -619,6 +651,9 @@ async def main_loop(
                 should_try_auto_start
                 and config.auto_start_broadcast
                 and loading_start_ts is not None
+                and iracing_process_running
+                and iracing_mode not in {DrivingMode.QUIT, DrivingMode.RESTART}
+                and not quit_reset_active
             ):
                 if auto_start_scheduled_ts is None:
                     # Calculate when to start broadcast
@@ -638,10 +673,14 @@ async def main_loop(
                     )
 
                 current_ts = now_ms()
+                # A faster cold load can reach the in-sim scene just before the
+                # estimate. Use the existing readiness gate before recording
+                # the load and clearing its timer at the end of this tick.
+                reached_sim = sdk_connected and actual_iracing_mode in IN_SIM_MODES
                 if (
                     not auto_start_triggered
                     and auto_start_scheduled_ts is not None
-                    and current_ts >= auto_start_scheduled_ts
+                    and (current_ts >= auto_start_scheduled_ts or reached_sim)
                 ):
                     # Calculate cache age for decision making
                     cache_age_ms = current_ts - last_stream_selection_check_ts
@@ -918,10 +957,12 @@ async def main_loop(
             # Check stream selection status (without periodic title fetching)
             if connected_obs and obs_client.is_connected():
                 try:
-                    is_streaming, _ = await obs_client.get_stream_status()
+                    is_streaming, last_obs_duration_ms = await obs_client.get_stream_status()
 
                     # Auto-refresh YouTube video/broadcast status on OBS start/stop
                     stream_edge = classify_streaming_edge(last_obs_streaming, is_streaming)
+                    if stream_edge is not None:
+                        pending_stop_since = None
                     if stream_edge == "obs_stream_started":
                         loop_background_tasks.cancel("youtube_post_stop_status_refresh")
                         title, _ = await refresh_stream_status(
