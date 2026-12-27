@@ -202,7 +202,7 @@ def check_57(text: str, plan: Microplan, packet: dict[str, Any]) -> list[str]:
         )
         # A self-contained, impersonal result can refer back to the sole named finisher.
         if not re.fullmatch(
-            rf"(?:The |An )?earlier (?:best|highest) (?:observed|recorded) (?:position|place) was P{earlier}\.",
+            rf"(?:(?:the|an|his|her|their) )?earlier (?:best|highest) (?:observed|recorded) (?:position|place) was P{earlier}\.",
             line,
             re.I,
         ):

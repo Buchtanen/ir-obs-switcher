@@ -343,13 +343,15 @@ def story_reasons(
             before = text[: interval.start()]
             gain = re.search(
                 r"\b(?:gains?|gained|gaining|claws? back|clawed back|cut|cuts|cutting|closed|reduced|trimmed|shaved|shaving|slashed|down)"
-                r"(?: the gap| [\w-]+['’]s lead)?(?: by)?\s+$",
+                r"(?: the gap| [\w-]+['’]s (?:lead|gap))?(?: by)?\s+$",
                 before,
                 re.I,
             )
             if not gain and len(plan.actors) > 1:
                 gain = re.search(
-                    r"\b(?:gains?|gained|gaining) on " + re.escape(plan.actors[1][1]) + r" by\s+$",
+                    r"\b(?:gains?|gained|gaining|closes?|closed|closing) on "
+                    + re.escape(plan.actors[1][1])
+                    + r" by\s+$",
                     before,
                     re.I,
                 )

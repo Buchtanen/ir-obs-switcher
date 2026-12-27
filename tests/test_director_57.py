@@ -401,6 +401,13 @@ def test_no_instruction_leaks_or_wrong_unattributed_recap():
     p = replace(projected(race(2, "FINISH")), race_fields=(("best_observed_position", 4),))
     lead = "Buchtanen finished in P7. "
     assert not check_57(lead + "The earlier best observed position was P4.", p, brief_57(p, (), 0))
+    for who in ("His", "Her", "Their"):
+        assert not check_57(
+            lead + who + " earlier best observed position was P4.", p, brief_57(p, (), 0)
+        )
+        assert check_57(
+            lead + who + " earlier best observed position was P3.", p, brief_57(p, (), 0)
+        )
     assert check_57(lead + "Mori earlier ran in P4.", p, brief_57(p, (), 0))
 
 
@@ -425,6 +432,8 @@ def test_measured_gain_keeps_its_role():
     for template in (
         "Buchtanen gains on Mori by {} seconds.",
         "Buchtanen claws back {} seconds on Mori.",
+        "Buchtanen closes on Mori by {} seconds.",
+        "Buchtanen has cut Mori’s gap by {} seconds.",
     ):
         assert not check_57(template.format(0.37), p, brief_57(p, (), 0))
         assert check_57(template.format(1.48), p, brief_57(p, (), 0))
