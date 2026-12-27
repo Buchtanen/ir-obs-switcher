@@ -11,6 +11,7 @@ Fields = tuple[tuple[str, str | int | float], ...]
 FRONT = {"HUNTING", "ATTACK_RANGE", "APPROACH"}
 DUELS = FRONT | {"HUNTED", "SIDE_BY_SIDE", "BATTLE_FOR_POSITION"}
 MOVES = {"POSITION_GAINED", "POSITION_LOST"}
+DUEL_TURN_MS = 4500
 
 
 def slot(kind: str) -> tuple[int, int, int]:
@@ -33,6 +34,8 @@ class Duel:
     side: str
     first_lap: int | None
     gap: float | None
+    correlation: str | None = None
+    turn_until: int = -1
     resolved: bool = False
 
 
@@ -175,13 +178,26 @@ class RaceHistory:
                 first_lap = last.first_lap if last and last.first_lap else lap
                 if first_lap:
                     info["first_duel_lap"] = first_lap
+                # ENTER and ACTIVE can arrive in the same tick. Keep the original
+                # turn visible across updates to this relation, without sliding expiry.
+                turn_until = -1
                 if last and last.side != side:
+                    turn_until = e.monotonic_ms + DUEL_TURN_MS
+                elif (
+                    last
+                    and not last.resolved
+                    and e.correlation_id
+                    and e.correlation_id == last.correlation
+                    and e.phase in {"ACTIVE", "UPDATE", "COMPACT"}
+                ):
+                    turn_until = last.turn_until
+                if turn_until > e.monotonic_ms:
                     info["duel_turn"] = "now_" + side
                 elif last and last.gap and gap and abs(last.gap - gap) >= 0.05:
                     info["gap_change"] = "closing" if gap < last.gap else "opening"
                 if last and last.resolved:
                     info["duel_returned"] = 1
-                self.duels[rival] = Duel(side, first_lap, gap)
+                self.duels[rival] = Duel(side, first_lap, gap, e.correlation_id, turn_until)
                 if len(self.duels) > 64:
                     self.duels.pop(next(iter(self.duels)))
         if kind in {"BATTLE_WON", "OVERTAKE"} and e.target:

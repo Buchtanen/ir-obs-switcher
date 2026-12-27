@@ -441,3 +441,20 @@ def test_measured_gain_keeps_its_role():
     packet = brief_57(p, (), 0)
     assert packet["angle"] == "lap_time"
     assert check_57("Buchtanen completes a lap, with no comparison supplied.", p, packet)
+
+
+def test_same_tick_activation_preserves_duel_turn_without_renewing_it():
+    history = RaceHistory()
+
+    def observe(seq, kind, phase, stamp, key):
+        e = source(event(seq, kind, phase=phase, correlation=key))
+        e.monotonic_ms = stamp
+        return dict(history.observe(e, hero=0, lap=7))
+
+    observe(1, "HUNTED", "ENTER", 100, "rear")
+    assert observe(2, "HUNTING", "ENTER", 200, "front")["duel_turn"] == "now_ahead"
+    assert observe(3, "HUNTING", "ACTIVE", 200, "front")["duel_turn"] == "now_ahead"
+    assert observe(4, "HUNTING", "UPDATE", 4500, "front")["duel_turn"] == "now_ahead"
+    assert "duel_turn" not in observe(5, "HUNTING", "UPDATE", 4700, "front")
+    assert observe(6, "HUNTED", "ENTER", 4800, "rear2")["duel_turn"] == "now_behind"
+    assert "duel_turn" not in observe(7, "HUNTED", "UPDATE", 4900, "rear3")

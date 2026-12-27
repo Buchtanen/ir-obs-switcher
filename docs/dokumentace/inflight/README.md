@@ -46,6 +46,8 @@ Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro b�
 
 ### Director 5.7
 
+Při obrácení rolí ve stejném souboji přebírají navazující aktualizace informaci o změně nejvýše 4,5 s od prvního pozorování. První aktualizace ve stejném snímku tak údaj nesmaže. Nový vztah jej nezdědí.
+
 Pro oddělený test nastav [profil 5.7](../../../CONFIG.md) a v OBS ověř adresu zdroje `/overlay?renderer=v5`. Zkontroluj v API profil `Director/5.7` i skutečný obraz na výstupu scény. Záznam událostí sám viditelnost v OBS nedokládá.
 
 Režie sleduje nejvýše 64 soupeřů, změnu strany souboje, návrat po zastavení, rozdíl mezi sousedními koly a vývoj pořadí. Výchozí údaj pochází ze zelené vlajky nebo prvního pozorování a nedokládá startovní rošt. Změna klasifikace ruší porovnání pozic. V5 a komentář dostávají stejná pozorování a samostatně určují, co zobrazí nebo vysloví. Úspěšné přijetí přehrávání posouvá historii řeči.
