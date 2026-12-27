@@ -20,6 +20,7 @@ import aiohttp
 from irswitch.events.commentary_grounding import free_grounding_reasons
 from irswitch.events.commentary_microplan import M2_SYSTEM, Microplan, digest
 from irswitch.events.director_brief import SYSTEM, build_brief
+from irswitch.events.director_story import STORY_SYSTEM, story_packet, story_reasons
 from irswitch.events.semantic_verifier import free_wording_reasons
 
 
@@ -57,7 +58,18 @@ class ModelSettings:
         return self.director_56 and self.effective_wording_policy == "experimental_free"
 
     @property
+    def uses_story(self) -> bool:
+        return self.effective_wording_policy == "director_story"
+
+    @property
     def effective_wording_policy(self) -> str:
+        if (
+            self.enabled
+            and self.provider == "remote"
+            and self.director_56
+            and self.wording_policy == "director_story"
+        ):
+            return "director_story"
         if (
             self.enabled
             and self.provider == "remote"
@@ -132,6 +144,7 @@ class ModelClient:
                         "correlation_id": plan.correlation_id,
                         "beat_id": plan.beat_id,
                         "input_fields": list(plan.input_fields),
+                        "story_fields": list(plan.story_fields),
                     }
                 )
                 break
@@ -149,7 +162,7 @@ class ModelClient:
                 "wordingPolicy": cfg.effective_wording_policy,
                 "semanticCheck": (
                     "not_enforced"
-                    if generated and cfg.effective_wording_policy == "experimental_free"
+                    if generated and cfg.effective_wording_policy != "strict"
                     else "strict"
                 ),
                 "strictWouldAccept": plan.accepts(text),
@@ -166,9 +179,13 @@ class ModelClient:
             "mode": cfg.mode,
             "model": cfg.model,
             "profile": (
-                "Director/5.6"
-                if cfg.uses_brief
-                else "M2/1" if cfg.provider == "remote" else "tight/1"
+                "Director/5.6/story"
+                if cfg.uses_story
+                else (
+                    "Director/5.6"
+                    if cfg.uses_brief
+                    else "M2/1" if cfg.provider == "remote" else "tight/1"
+                )
             ),
             "wordingPolicy": cfg.effective_wording_policy,
             "timeoutSeconds": cfg.timeout_s,
@@ -214,6 +231,8 @@ class ModelClient:
             if (
                 previous["session_id"] != plan.session_id
                 or previous["beat_id"] != "HUNTING"
+                or dict(previous["story_fields"]).get("epoch")
+                != dict(plan.story_fields).get("epoch")
                 or previous["actor_bindings"] != list(plan.actors)
                 or not 1000 <= age_ms <= 60000
             ):
@@ -238,8 +257,17 @@ class ModelClient:
             )
         return plan
 
-    def _body(self, cfg: ModelSettings, plan: Microplan) -> dict[str, Any]:
-        if cfg.uses_brief:
+    def _story(self, plan: Microplan) -> dict[str, Any]:
+        return story_packet(plan, tuple(self._played_context), round(self._clock() * 1000))
+
+    def _body(
+        self, cfg: ModelSettings, plan: Microplan, *, story: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        if cfg.uses_story:
+            system = STORY_SYSTEM
+            packet = story if story is not None else self._story(plan)
+            user = json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        elif cfg.uses_brief:
             system = SYSTEM
             now_ms = round(self._clock() * 1000)
             openings = tuple(
@@ -277,10 +305,12 @@ class ModelClient:
                 {"role": "user", "content": user},
             ],
             "stream": False,
-            "temperature": 0.3 if cfg.provider == "remote" else 0.2,
+            "temperature": 0.65 if cfg.uses_story else 0.3 if cfg.provider == "remote" else 0.2,
             "top_p": 1 if cfg.provider == "remote" else 0.8,
             "max_tokens": (
-                512 if cfg.uses_brief else 192 if cfg.provider == "remote" else cfg.max_tokens
+                512
+                if cfg.uses_brief or cfg.uses_story
+                else 192 if cfg.provider == "remote" else cfg.max_tokens
             ),
             "reasoning_effort": "none",
             "n": 1,
@@ -338,7 +368,9 @@ class ModelClient:
             content = message["content"]
             if not isinstance(content, str) or len(content) > 4096:
                 raise ModelFailure("response_shape")
-            if cfg.provider == "remote" and not cfg.uses_brief:
+            if cfg.uses_story and content.strip().casefold() in {"skip", "skip."}:
+                return ModelSkip()
+            if cfg.provider == "remote" and not (cfg.uses_brief or cfg.uses_story):
                 data = json.loads(content)
                 if set(data) != {"action", "used_fact_ids", "candidates"}:
                     raise ModelFailure("response_shape")
@@ -423,7 +455,7 @@ class ModelClient:
             "accepted": False,
             "wordingPolicy": cfg.effective_wording_policy,
             "semanticCheck": (
-                "not_enforced" if cfg.effective_wording_policy == "experimental_free" else "strict"
+                "not_enforced" if cfg.effective_wording_policy != "strict" else "strict"
             ),
         }
         try:
@@ -432,7 +464,10 @@ class ModelClient:
             brief = build_brief(request_plan) if cfg.uses_brief else None
             if brief:
                 row["creativeFreedom"] = brief.profile
-            body = self._body(cfg, request_plan)
+            elif cfg.uses_story:
+                row["creativeFreedom"] = "story"
+            story = self._story(request_plan) if cfg.uses_story else None
+            body = self._body(cfg, request_plan, story=story)
             row["promptHash"] = digest(body)
             self.trace(
                 "model_input",
@@ -465,12 +500,16 @@ class ModelClient:
             row["text"] = text
             row["modelReported"] = str(response.get("model", ""))[:128]
             row["strictWouldAccept"] = plan.accepts(text)
-            if cfg.effective_wording_policy == "experimental_free":
+            if cfg.effective_wording_policy != "strict":
                 shape_reasons = free_wording_reasons(text)
                 if shape_reasons:
                     row["shapeReasons"] = shape_reasons
                     raise ModelFailure("speech_shape_rejected")
-                grounding_reasons = free_grounding_reasons(text, request_plan)
+                grounding_reasons = (
+                    story_reasons(text, request_plan, current=story["now"])
+                    if story is not None
+                    else free_grounding_reasons(text, request_plan)
+                )
                 if brief and not brief.accepts(text):
                     grounding_reasons.append("director_brief_mismatch")
                 row["groundingGuard"] = "passed" if not grounding_reasons else "rejected"
@@ -482,9 +521,13 @@ class ModelClient:
             row.update(
                 accepted=True,
                 reason=(
-                    "accepted_experimental_free"
-                    if cfg.effective_wording_policy == "experimental_free"
-                    else "accepted"
+                    "accepted_director_story"
+                    if cfg.uses_story
+                    else (
+                        "accepted_experimental_free"
+                        if cfg.effective_wording_policy == "experimental_free"
+                        else "accepted"
+                    )
                 ),
             )
             return text

@@ -74,6 +74,7 @@ class Microplan:
     facts: tuple[tuple[str, str], ...]
     allowed: tuple[str, ...]
     input_fields: tuple[tuple[str, str | int | float], ...] = ()
+    story_fields: tuple[tuple[str, str | int | float], ...] = ()
 
     @property
     def digest(self) -> str:
@@ -92,6 +93,7 @@ class Microplan:
             "facts": [list(x) for x in self.facts],
             "allowed": list(self.allowed),
             "input_fields": [list(x) for x in self.input_fields],
+            **({"story_fields": [list(x) for x in self.story_fields]} if self.story_fields else {}),
         }
 
     @classmethod
@@ -103,6 +105,7 @@ class Microplan:
                 "facts": tuple(tuple(x) for x in data["facts"]),
                 "allowed": tuple(data["allowed"]),
                 "input_fields": tuple(tuple(x) for x in data.get("input_fields", ())),
+                "story_fields": tuple(tuple(x) for x in data.get("story_fields", ())),
             }
         )
 

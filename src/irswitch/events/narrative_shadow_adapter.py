@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from irswitch.contracts.primitives import ContractViolation, LineageId, OccurrenceId
 from irswitch.contracts.session import SessionRef
 from irswitch.events.commentary_microplan import plan_from_accepted
+from irswitch.events.director_story import enrich_story
 from irswitch.events.narrative import NarrativeAdmissionError, adapt_accepted_event
 from irswitch.events.narrative_shadow_consumer import AdaptedPublication
 from irswitch.events.stream import FrozenAcceptedEventBatch, thaw_envelope
@@ -37,6 +38,7 @@ def adapt_batch_for_shadow(
     *,
     narrative_run_active: bool = False,
     director_56: bool = False,
+    director_story: bool = False,
 ) -> AdaptedPublication | None:
     """Adapt commentary-audience accepted events into one shadow publication.
 
@@ -70,6 +72,8 @@ def adapt_batch_for_shadow(
         try:
             envelope = thaw_envelope(accepted.envelope)
             microplan = plan_from_accepted(accepted, batch, director_56=director_56)
+            if microplan is not None and director_56 and director_story:
+                microplan = enrich_story(microplan, envelope, batch)
             payload = {
                 "sourceIdentity": {
                     "mode": envelope.mode,

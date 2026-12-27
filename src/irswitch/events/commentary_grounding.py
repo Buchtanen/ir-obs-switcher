@@ -81,7 +81,7 @@ _INCIDENT_TOTAL = re.compile(
     re.I,
 )
 _LAP_TIMES = re.compile(r"\b\d{1,2}:\d{2}\.\d{3}\b")
-_DIGITS = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])")
+_DIGITS = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?!\w|\.\d)")
 _COUNTED_INCIDENTS = re.compile(
     r"\b(?:\d+|"
     + "|".join(_NUMBER_WORDS)
@@ -142,7 +142,11 @@ def free_grounding_reasons(text: str, plan: Microplan) -> list[str]:
         if re.match(r"\s+(?:behind|ahead|back from)\b", after) or re.search(
             r"\bgap\s+(?:is|at|of|stands at|now)\s*$", before
         ):
-            valid = [float(fields["gap_seconds"])] if "gap_seconds" in fields else []
+            valid = [
+                float(fields[key])
+                for key in ("gap_seconds", "front_gap_seconds", "rear_gap_seconds")
+                if key in fields
+            ]
         elif re.search(r"\b(?:decreased|reduced|closed|improved|widened|grew)\s+by\s*$", before):
             valid = [
                 float(fields[key])
@@ -172,8 +176,20 @@ def free_grounding_reasons(text: str, plan: Microplan) -> list[str]:
                 reasons.append("position_mismatch")
                 break
 
+    points = "incident_points_added"
+    if (
+        plan.beat_id == "INCIDENT_AFTERMATH"
+        and "incident_points_total" in fields
+        and "incident_points_added" not in fields
+        and not re.search(
+            r"\b(?:gain\w*|add\w*|extra|more|earn\w*|pick\w*|cost\w*|incurr?\w*|receiv\w*)\b",
+            text,
+            re.I,
+        )
+    ):
+        points = "incident_points_total"
     for pattern, field in (
-        (_INCIDENT_POINTS, "incident_points_added"),
+        (_INCIDENT_POINTS, points),
         (_INCIDENT_TOTAL, "incident_points_total"),
     ):
         for match in pattern.finditer(text):

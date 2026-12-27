@@ -2403,7 +2403,8 @@ class NarrativeRuntime:
             experimental_free_wording=(
                 isinstance(self._realization, dict)
                 and isinstance(self._realization.get("microplan"), dict)
-                and self._realization.get("wordingPolicy") == "experimental_free"
+                and self._realization.get("wordingPolicy")
+                in {"experimental_free", "director_story"}
                 and command.payload.get("backend") == "qwen_compiled"
             ),
             now_ms=int(command.enqueued_mono_ms),

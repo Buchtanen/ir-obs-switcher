@@ -61,14 +61,14 @@ NarrativeMailbox capacity is deliberately not public config in v2. Its fixed `64
 
 ### Remote runtime extensions
 
-The packaged contract extends the frozen table above. Remote HTTPS is available only through the explicit provider setting. With Director 5.6 enabled, remote experimental wording is checked against complete input-derived variants in addition to the ordinary grounding checks.
+The packaged contract extends the frozen table above. Remote HTTPS is available only through the explicit provider setting. Director 5.6 uses whole input-derived variants for `experimental_free`. The separate opt-in `director_story` sends structured relationships and relevant playback history, with independent checks on the returned sentence. It requires the enabled remote model and Director 5.6. Other combinations resolve to strict wording.
 
 | Key | Type | Default | Allowed | Unit | Apply boundary |
 | --- | --- | --- | --- | --- | --- |
 | `commentary.llm.director_56` | bool | `false` | bool | — | `next_request` |
 | `commentary.llm.provider` | enum | `local` | `local`, `remote` | — | `next_request`; old-config speech is rejected |
 | `commentary.llm.mode` | enum | `live` | `live`, `shadow` | — | `next_request`; old-config speech is rejected |
-| `commentary.llm.wording_policy` | enum | `strict` | `strict`, `experimental_free` | — | `next_request`; remote-only experiment skips sentence membership checks, records `semanticCheck=not_enforced`; local remains strict |
+| `commentary.llm.wording_policy` | enum | `strict` | `strict`, `experimental_free`, `director_story` | — | `next_request` with configuration freshness checks. Free wording records `semanticCheck=not_enforced`. Local remains strict. |
 | `commentary.llm.api_key_env` | string | `IRSWITCH_LLM_API_KEY` | environment variable name, 1–128 chars | — | `next_request`; stores no token |
 
 On the current-fact adapter, `llm.enabled=false` disables generation and uses a supported input-derived authored sentence. `llm.mode=shadow` submits a bounded background evaluation without waiting for it or playing its result. In `live`, unavailable/rejected generation may fall back to the same still-current bundle's authored sentence; unsupported or stale inputs are silent. This supersedes the original freeze's no-same-beat-fallback policy for this adapter. Profile ordering remains `tight < balanced < loose`; `llm.max_profile` cannot promote a catalog family. Remote M2 uses 192 tokens. Director 5.6 remote experimental wording uses 512. Local `tight/1` honors `llm.max_tokens`.

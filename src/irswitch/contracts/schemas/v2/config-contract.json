@@ -1205,7 +1205,8 @@
       "constraints": {
         "values": [
           "strict",
-          "experimental_free"
+          "experimental_free",
+          "director_story"
         ]
       },
       "preflightComponent": null,

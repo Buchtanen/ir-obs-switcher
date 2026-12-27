@@ -44,6 +44,16 @@ mode = shadow
 
 Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro běžnou aktualizaci nebo C pro živější formulaci souboje. Model dostane až tři ověřené varianty a vybere jednu anglickou větu do 24 slov. Pokud existuje jiná možnost, režie vynechá začátky posledních tří přijatých vět z posledních 120 s. Starší údaje se do výběru formulací nekopírují. Rozpočet 512 tokenů je pevný. Role jezdců, čísla a jednotky se kontrolují proti platnému podkladu. Při odmítnutí může zaznít připravená věta ze stejného podkladu.
 
+### Vlastní formulace podle příběhu
+
+V testovacím profilu ponech `director_56 = true`, `enabled = true`, `provider = remote` a adresu vzdáleného modelu. Nastav `wording_policy = director_story` a pro první kontrolu `mode = shadow`. Po načtení nastavení ověř v `/api/commentary/runtime` profil `Director/5.6/story`. Režim `shadow` dovoluje místní připravenou řeč. Pro zkoušku zcela bez zvuku použij izolované prostředí bez zvukového výstupu a bez připojení k OBS.
+
+Director popíše událost, současné role, vztahy a související historii. U stíhání rozliší odstup od zisku za stejným jezdcem. U trojice spočítá bližší stranu, ale z jediného měření nevyvozuje směr pohybu. Historie navazuje na přijaté přehrávání ve stejné relaci a běhu. Z posledních 120 s obsahuje nejvýše čtyři související okamžiky. Vstup neobsahuje věty pro přečtení, starý text ani obecný výpis telemetrie.
+
+Model může formulovat jednu vlastní anglickou větu nebo vrátit `SKIP`. Limity jsou 24 slov, 200 znaků a 512 tokenů na odpověď. Kontrola sleduje mimo jiné jména, směr, hodnoty a jednotky. Může odmítnout dobrou formulaci nebo propustit nepodloženou interpretaci. Při hodnocení porovnej původní fakta, skutečnou odpověď a konečný zdroj řeči. V `live` zůstane při `SKIP` ticho. Při selhání nebo odmítnutí může zaznít záložní věta ze stále platné události.
+
+Pro návrat k výběru z variant A/B/C nastav `wording_policy = experimental_free`. Nastavení `strict` obnoví kontrolu proti schváleným větám.
+
 ### Test ve VR
 
 **Buchtanen Broadcast V5** podle storyboardu 5.1 je v návrhu PR #393 samostatný volitelný renderer. Pro společný test grafiky a hlasu uprav stávající sekce v odděleném profilu pro VR. Zachovej výše uvedené nastavení vzdáleného modelu včetně `director_56 = true`. Po kontrole výstupů změň v `[commentary.llm]` režim na `mode = live`.

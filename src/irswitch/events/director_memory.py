@@ -17,7 +17,11 @@ PURSUIT_UPDATES = {"ACTIVE", "UPDATE", "COMPACT"}
 
 def update_battle(incumbent: Microplan, fresh: Microplan, *, phase: str) -> Microplan:
     """Keep the original deadline only for facts the new observation still confirms."""
-    if incumbent.beat_id != fresh.beat_id or incumbent.actors != fresh.actors:
+    if (
+        incumbent.beat_id != fresh.beat_id
+        or incumbent.actors != fresh.actors
+        or incumbent.story_fields != fresh.story_fields
+    ):
         return fresh
     if (
         fresh.beat_id == "HUNTING"
@@ -150,6 +154,7 @@ class DirectorMemory:
             and old.session_id == plan.session_id
             and old.actors == plan.actors
             and old.input_fields == plan.input_fields
+            and old.story_fields == plan.story_fields
         ):
             current[(old.session_id, old.correlation_id)] = old
             return None
