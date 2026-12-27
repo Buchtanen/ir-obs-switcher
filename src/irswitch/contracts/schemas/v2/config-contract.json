@@ -1206,7 +1206,8 @@
         "values": [
           "strict",
           "experimental_free",
-          "director_story"
+          "director_story",
+          "director_story_57"
         ]
       },
       "preflightComponent": null,

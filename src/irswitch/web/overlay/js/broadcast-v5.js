@@ -1,5 +1,5 @@
-import { openOverlaySocket } from "./overlay-socket.js?v=1.2.22";
-import { Broadcast, sysinfoMode } from "./broadcast-model.js?v=1.2.22";
+import { openOverlaySocket } from "./overlay-socket.js?v=1.2.23";
+import { Broadcast, sysinfoMode } from "./broadcast-model.js?v=1.2.23";
 
 const params = new URLSearchParams(location.search);
 const onlyTech = params.get("view") === "sysinfo";
@@ -42,6 +42,8 @@ function drawRace() {
   row(byId("lap"), frame.lap && [model.config.copyCatalog?.["broadcast.lap"], frame.lap]);
   text(byId("battle"), frame.title);
   byId("battle").hidden = !frame.title;
+  text(byId("context"), frame.context);
+  byId("context").hidden = !frame.context;
   byId("player").classList.toggle("wide", frame.player[0].length > 3);
   row(byId("player"), frame.player);
   row(byId("ahead"), frame.ahead);
@@ -49,6 +51,12 @@ function drawRace() {
   const flash = frame.notice;
   row(notice, flash && [flash.title, flash.value, flash.detail]);
   if (flash) {
+    if (notice.dataset.until !== String(flash.until)) {
+      notice.dataset.until = String(flash.until);
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches && notice.animate) {
+        notice.animate([{ opacity: 0, transform: "translateX(26px)" }, { opacity: 1, transform: "none" }], 180);
+      }
+    }
     notice.dataset.tone = flash.tone || "white";
     notice.children[1].hidden = !flash.value;
     expiry = setTimeout(drawRace, Math.max(1, Math.ceil(flash.until - performance.now())));

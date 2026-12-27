@@ -20,6 +20,7 @@ import aiohttp
 from irswitch.events.commentary_grounding import free_grounding_reasons
 from irswitch.events.commentary_microplan import M2_SYSTEM, Microplan, digest
 from irswitch.events.director_brief import SYSTEM, build_brief
+from irswitch.events.director_delivery import brief_57, check_57, system_57
 from irswitch.events.director_story import STORY_SYSTEM, story_packet, story_reasons
 from irswitch.events.semantic_verifier import free_wording_reasons
 
@@ -59,7 +60,11 @@ class ModelSettings:
 
     @property
     def uses_story(self) -> bool:
-        return self.effective_wording_policy == "director_story"
+        return self.effective_wording_policy in {"director_story", "director_story_57"}
+
+    @property
+    def uses_57(self) -> bool:
+        return self.effective_wording_policy == "director_story_57"
 
     @property
     def effective_wording_policy(self) -> str:
@@ -67,9 +72,9 @@ class ModelSettings:
             self.enabled
             and self.provider == "remote"
             and self.director_56
-            and self.wording_policy == "director_story"
+            and self.wording_policy in {"director_story", "director_story_57"}
         ):
-            return "director_story"
+            return self.wording_policy
         if (
             self.enabled
             and self.provider == "remote"
@@ -112,6 +117,7 @@ class ModelClient:
         self._spoken: deque[str] = deque(maxlen=128)
         self._played_context: deque[dict[str, Any]] = deque(maxlen=8)
         self._total_attempts = 0
+        self._prepared: tuple[str, str, asyncio.Task[str | ModelSkip | None]] | None = None
         self._selections: deque[dict[str, Any]] = deque(maxlen=100)
 
     def trace(self, kind: str, payload: dict[str, Any]) -> None:
@@ -179,12 +185,16 @@ class ModelClient:
             "mode": cfg.mode,
             "model": cfg.model,
             "profile": (
-                "Director/5.6/story"
-                if cfg.uses_story
+                "Director/5.7"
+                if cfg.uses_57
                 else (
-                    "Director/5.6"
-                    if cfg.uses_brief
-                    else "M2/1" if cfg.provider == "remote" else "tight/1"
+                    "Director/5.6/story"
+                    if cfg.uses_story
+                    else (
+                        "Director/5.6"
+                        if cfg.uses_brief
+                        else "M2/1" if cfg.provider == "remote" else "tight/1"
+                    )
                 )
             ),
             "wordingPolicy": cfg.effective_wording_policy,
@@ -257,15 +267,17 @@ class ModelClient:
             )
         return plan
 
-    def _story(self, plan: Microplan) -> dict[str, Any]:
+    def _story(self, plan: Microplan, cfg: ModelSettings | None = None) -> dict[str, Any]:
+        if (cfg or self._settings()).uses_57:
+            return brief_57(plan, tuple(self._played_context), round(self._clock() * 1000))
         return story_packet(plan, tuple(self._played_context), round(self._clock() * 1000))
 
     def _body(
         self, cfg: ModelSettings, plan: Microplan, *, story: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         if cfg.uses_story:
-            system = STORY_SYSTEM
-            packet = story if story is not None else self._story(plan)
+            packet = story if story is not None else self._story(plan, cfg)
+            system = system_57(packet) if cfg.uses_57 else STORY_SYSTEM
             user = json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         elif cfg.uses_brief:
             system = SYSTEM
@@ -308,9 +320,13 @@ class ModelClient:
             "temperature": 0.65 if cfg.uses_story else 0.3 if cfg.provider == "remote" else 0.2,
             "top_p": 1 if cfg.provider == "remote" else 0.8,
             "max_tokens": (
-                512
-                if cfg.uses_brief or cfg.uses_story
-                else 192 if cfg.provider == "remote" else cfg.max_tokens
+                256
+                if cfg.uses_57 and plan.beat_id != "FINISH"
+                else (
+                    512
+                    if cfg.uses_brief or cfg.uses_story
+                    else 192 if cfg.provider == "remote" else cfg.max_tokens
+                )
             ),
             "reasoning_effort": "none",
             "n": 1,
@@ -395,13 +411,58 @@ class ModelClient:
                 if candidates[0]["style_id"] != "natural":
                     raise ModelFailure("response_shape")
                 content = candidates[0]["text"]
-            if not isinstance(content, str) or not content.strip() or len(content) > 200:
+            limit = 320 if cfg.uses_57 and plan.beat_id == "FINISH" else 200
+            if not isinstance(content, str) or not content.strip() or len(content) > limit:
                 raise ModelFailure("response_shape")
             return " ".join(content.split())
         except (KeyError, TypeError, ValueError, IndexError):
             raise ModelFailure("response_shape") from None
 
+    def prepare(self, plan: Microplan) -> bool:
+        """One owned lookahead during speech. Never select, enqueue or extend the plan."""
+        cfg = self._settings()
+        if (
+            self._closed
+            or not cfg.uses_57
+            or cfg.mode != "live"
+            or self._busy
+            or self.was_spoken(plan)
+            or self._clock() * 1000 >= plan.expires_ms
+            or plan.digest in self._attempts
+            or (self._prepared and not self._prepared[2].done())
+        ):
+            return False
+        task = asyncio.get_running_loop().create_task(
+            self._generate(plan), name="director-57-prepare"
+        )
+        self._prepared = (plan.digest, cfg.signature, task)
+        return True
+
     async def realize(self, plan: Microplan) -> str | ModelSkip | None:
+        pending, self._prepared = self._prepared, None
+        if pending:
+            key, signature, task = pending
+            if (
+                plan.digest == key
+                and self._settings().signature == signature
+                and not self._closed
+                and self._clock() * 1000 < plan.expires_ms
+            ):
+                result = await task
+                if (
+                    not self._closed
+                    and self._clock() * 1000 < plan.expires_ms
+                    and self._settings().signature == signature
+                    and not self.was_spoken(plan)
+                ):
+                    self.trace("prepared_used", {"eventId": plan.event_id, "bundleHash": key})
+                    return result
+                return None
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        return await self._generate(plan)
+
+    async def _generate(self, plan: Microplan) -> str | ModelSkip | None:
         cfg = self._settings()
         started = self._clock()
         reason = None
@@ -459,14 +520,26 @@ class ModelClient:
             ),
         }
         try:
-            headers = self._headers(cfg)
             request_plan = self._request_plan(plan) if cfg.provider == "remote" else plan
             brief = build_brief(request_plan) if cfg.uses_brief else None
             if brief:
                 row["creativeFreedom"] = brief.profile
             elif cfg.uses_story:
                 row["creativeFreedom"] = "story"
-            story = self._story(request_plan) if cfg.uses_story else None
+            story = self._story(request_plan, cfg) if cfg.uses_story else None
+            if cfg.uses_57 and story:
+                row["targetSeconds"] = story["target_seconds"]
+                row["maxWords"] = story["max_words"]
+                if "silence" in story:
+                    self._skipped.append(plan.digest)
+                    row.update(
+                        accepted=True,
+                        reason="director_skip",
+                        action="skip",
+                        detail=story["silence"],
+                    )
+                    return ModelSkip()
+            headers = self._headers(cfg)
             body = self._body(cfg, request_plan, story=story)
             row["promptHash"] = digest(body)
             self.trace(
@@ -501,14 +574,20 @@ class ModelClient:
             row["modelReported"] = str(response.get("model", ""))[:128]
             row["strictWouldAccept"] = plan.accepts(text)
             if cfg.effective_wording_policy != "strict":
-                shape_reasons = free_wording_reasons(text)
+                shape_reasons = free_wording_reasons(
+                    text, recap=cfg.uses_57 and plan.beat_id == "FINISH"
+                )
                 if shape_reasons:
                     row["shapeReasons"] = shape_reasons
                     raise ModelFailure("speech_shape_rejected")
                 grounding_reasons = (
-                    story_reasons(text, request_plan, current=story["now"])
-                    if story is not None
-                    else free_grounding_reasons(text, request_plan)
+                    check_57(text, request_plan, story)
+                    if cfg.uses_57 and story is not None
+                    else (
+                        story_reasons(text, request_plan, current=story["now"])
+                        if story is not None
+                        else free_grounding_reasons(text, request_plan)
+                    )
                 )
                 if brief and not brief.accepts(text):
                     grounding_reasons.append("director_brief_mismatch")
@@ -521,12 +600,16 @@ class ModelClient:
             row.update(
                 accepted=True,
                 reason=(
-                    "accepted_director_story"
-                    if cfg.uses_story
+                    "accepted_director_story_57"
+                    if cfg.uses_57
                     else (
-                        "accepted_experimental_free"
-                        if cfg.effective_wording_policy == "experimental_free"
-                        else "accepted"
+                        "accepted_director_story"
+                        if cfg.uses_story
+                        else (
+                            "accepted_experimental_free"
+                            if cfg.effective_wording_policy == "experimental_free"
+                            else "accepted"
+                        )
                     )
                 ),
             )
@@ -607,6 +690,11 @@ class ModelClient:
 
     async def close(self) -> None:
         self._closed = True
+        if self._prepared:
+            task = self._prepared[2]
+            self._prepared = None
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         if self._shadow is not None:
             self._shadow.cancel()
             await asyncio.gather(self._shadow, return_exceptions=True)

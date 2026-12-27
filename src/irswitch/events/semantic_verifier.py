@@ -126,6 +126,7 @@ class VerifyIntent:
     external_failure: bool = False
     allowed_sentences: tuple[str, ...] = ()
     experimental_free_wording: bool = False
+    director_recap: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,13 +217,16 @@ def _shape_reasons(text: str) -> list[str]:
     return reasons
 
 
-def free_wording_reasons(text: str) -> list[str]:
+def free_wording_reasons(text: str, *, recap: bool = False) -> list[str]:
     """Speech shape only, deliberately no claim/wording or language verification.
 
     Non-ASCII driver names do not imply non-English speech. This experiment
     never asserts that a sentence's facts have been independently verified.
     """
     text = " ".join(text.split())
+    if recap and text.count(". ") == 1 and len(text) <= 320 and len(text.split()) <= 44:
+        lead, summary = text.split(". ")
+        return free_wording_reasons(lead + ".") + free_wording_reasons(summary)
     reasons = [reason for reason in _shape_reasons(text) if reason != "non_en_contract"]
     if re.search(r"[.!?]\s", text) and "sentence_count" not in reasons:
         reasons.append("sentence_count")
@@ -253,7 +257,7 @@ class SemanticVerifier:
 
         claims = () if intent.experimental_free_wording else (f"required-frame:{intent.family}",)
         reasons = (
-            free_wording_reasons(intent.text)
+            free_wording_reasons(intent.text, recap=intent.director_recap)
             if intent.experimental_free_wording
             else _shape_reasons(intent.text)
         )

@@ -73,3 +73,32 @@ assert.equal(sysinfoMode(new URLSearchParams("sysinfo=off"),"full"),"off");
 assert.equal(sysinfoMode(new URLSearchParams("view=sysinfo"),"off"),"full");
 assert.equal(sysinfoMode(new URLSearchParams("sysinfo=compact"),"off"),"compact");
 assert.equal(sysinfoMode(new URLSearchParams("sysinfo=bad"),"off"),"off");
+
+Object.assign(config.copyCatalog, {
+  "broadcast.closest_rear": "CLOSER BEHIND", "broadcast.closing":"GAP SHRINKING",
+  "broadcast.earlier_best":"BEST SEEN", "broadcast.finish":"PROVISIONAL",
+});
+feed(boot);
+const trio = {...battle,eventId:"trio1",eventType:"BATTLE_FOR_POSITION",target:null,correlationId:"duel",
+  metrics:{frontTargetCarIdx:17,rearTargetCarIdx:11,runEpoch:0},
+  director57:{closer_side:"behind"}};
+const trioFrame = feed(trio);
+assert.equal(trioFrame.ahead[1], "A. Keller");
+assert.equal(trioFrame.behind[1],"K. Mori");
+assert.equal(trioFrame.context,"CLOSER BEHIND");
+const { director57, ...plainTrio } = trio;
+assert.equal(feed(snapshot(plainTrio)).context,"CLOSER BEHIND");
+assert.equal(feed(snapshot({...plainTrio,eventId:"trio2"})).context,"");
+assert.equal(feed(snapshot({...trio,metrics:{...trio.metrics,runEpoch:2}})).ahead,null);
+feed(trio);
+assert.equal(feed(update({opponent_behind:null})).context, "");
+assert.equal(feed(update({gap_ahead:0.19})).context, "");
+feed(boot);
+assert.equal(feed({...battle,director57:{gap_change:"closing"}}).context,"GAP SHRINKING");
+assert.equal(feed(update({session_num:2})).context,"");
+feed(boot);
+assert.equal(feed({...trio,metrics:{...trio.metrics,runEpoch:2}}).ahead,null);
+feed(boot);
+const result=feed({...event("FINISH",{position:11,classPosition:7}),director57:{class_finish:7,best_observed_position:6}});
+assert.equal(result.notice.value,"P7");
+assert.equal(result.notice.detail, "BEST SEEN P6");

@@ -44,6 +44,24 @@ mode = shadow
 
 Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro běžnou aktualizaci nebo C pro živější formulaci souboje. Model dostane až tři ověřené varianty a vybere jednu anglickou větu do 24 slov. Pokud existuje jiná možnost, režie vynechá začátky posledních tří přijatých vět z posledních 120 s. Starší údaje se do výběru formulací nekopírují. Rozpočet 512 tokenů je pevný. Role jezdců, čísla a jednotky se kontrolují proti platnému podkladu. Při odmítnutí může zaznít připravená věta ze stejného podkladu.
 
+### Director 5.7
+
+Pro oddělený test nastav [profil 5.7](../../../CONFIG.md) a v OBS ověř adresu zdroje `/overlay?renderer=v5`. Zkontroluj v API profil `Director/5.7` i skutečný obraz na výstupu scény. Záznam událostí sám viditelnost v OBS nedokládá.
+
+Režie sleduje nejvýše 64 soupeřů, změnu strany souboje, návrat po zastavení, rozdíl mezi sousedními koly a vývoj pořadí. Výchozí údaj pochází ze zelené vlajky nebo prvního pozorování a nedokládá startovní rošt. Změna klasifikace ruší porovnání pozic. V5 a komentář dostávají stejná pozorování a samostatně určují, co zobrazí nebo vysloví. Úspěšné přijetí přehrávání posouvá historii řeči.
+
+| Situace | Cílová délka v sekundách | Nejvýše slov |
+|---|---:|---:|
+| Naléhavá zpráva | 1–2 | 6 |
+| Změna pozice | 2–3 | 8 |
+| Souboj | 3–5 | 12 |
+| Vývoj příběhu nebo stručný výsledek | 5–8 | 18 |
+| Rozbor kola | 8–12 | 24 |
+| Dojezd s doloženým dřívějším lepším pořadím | 12–20 | 44 |
+
+Délka je vodítko. Model smí vrátit kratší větu nebo `SKIP`. Při odmítnutí může zaznít záložní text, dokud je podklad platný. V režimu live se může během řeči připravovat jedna další odpověď. Supertonic kontroluje aktuálnost i po syntéze před zahájením přehrávání. U souhrnu může přehrát první větu před dokončením druhé. Porovnej čas události, první signál, přesnost rolí a čísel, opakování a viditelnost v OBS. Kontroly významu zůstávají částečné.
+
+
 ### Vlastní formulace podle příběhu
 
 V testovacím profilu ponech `director_56 = true`, `enabled = true`, `provider = remote` a adresu vzdáleného modelu. Nastav `wording_policy = director_story` a pro první kontrolu `mode = shadow`. Po načtení nastavení ověř v `/api/commentary/runtime` profil `Director/5.6/story`. Režim `shadow` dovoluje místní připravenou řeč. Pro zkoušku zcela bez zvuku použij izolované prostředí bez zvukového výstupu a bez připojení k OBS.

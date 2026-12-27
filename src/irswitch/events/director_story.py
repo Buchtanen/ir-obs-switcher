@@ -342,11 +342,17 @@ def story_reasons(
         for interval in re.finditer(r"\b(\d+(?:\.\d+)?)[ -]seconds?\b", text, re.I):
             before = text[: interval.start()]
             gain = re.search(
-                r"\b(?:gains?|gained|gaining|cut|cuts|cutting|closed|reduced|trimmed|shaved|down)"
+                r"\b(?:gains?|gained|gaining|claws? back|clawed back|cut|cuts|cutting|closed|reduced|trimmed|shaved|shaving|slashed|down)"
                 r"(?: the gap| [\w-]+['’]s lead)?(?: by)?\s+$",
                 before,
                 re.I,
             )
+            if not gain and len(plan.actors) > 1:
+                gain = re.search(
+                    r"\b(?:gains?|gained|gaining) on " + re.escape(plan.actors[1][1]) + r" by\s+$",
+                    before,
+                    re.I,
+                )
             expected = values.get("gap_reduction_seconds" if gain else "gap_seconds")
             if float(interval[1]) != expected:
                 reasons.append("gap_role_mismatch")

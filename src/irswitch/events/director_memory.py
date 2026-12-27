@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import deque
 from dataclasses import dataclass, field, replace
 
@@ -15,12 +16,36 @@ Current = dict[tuple[str, str], Microplan]
 PURSUIT_UPDATES = {"ACTIVE", "UPDATE", "COMPACT"}
 
 
+def confirmed_order(old: Microplan, fresh: Microplan, text: str) -> bool:
+    """A static three-car order survives a timing tick, never a changed place or driver."""
+    if not text or old.beat_id != "BATTLE_FOR_POSITION" or fresh.beat_id != old.beat_id:
+        return False
+    if (
+        old.actors != fresh.actors
+        or old.input_fields != fresh.input_fields
+        or old.race_fields != fresh.race_fields
+    ):
+        return False
+
+    def without_gaps(plan: Microplan) -> dict[str, object]:
+        return {
+            k: v for k, v in plan.story_fields if k not in {"front_gap_seconds", "rear_gap_seconds"}
+        }
+
+    return without_gaps(old) == without_gaps(fresh) and not re.search(
+        r"\d|seconds?|clos\w*|gap|tight\w*|narrow\w*|interval|gain\w*",
+        re.sub(r"\bP\d+\b", "", text),
+        re.I,
+    )
+
+
 def update_battle(incumbent: Microplan, fresh: Microplan, *, phase: str) -> Microplan:
     """Keep the original deadline only for facts the new observation still confirms."""
     if (
         incumbent.beat_id != fresh.beat_id
         or incumbent.actors != fresh.actors
         or incumbent.story_fields != fresh.story_fields
+        or incumbent.race_fields != fresh.race_fields
     ):
         return fresh
     if (
@@ -155,6 +180,7 @@ class DirectorMemory:
             and old.actors == plan.actors
             and old.input_fields == plan.input_fields
             and old.story_fields == plan.story_fields
+            and old.race_fields == plan.race_fields
         ):
             current[(old.session_id, old.correlation_id)] = old
             return None
@@ -237,6 +263,26 @@ class DirectorMemory:
             elif offer.plan.beat_id == "FINISH":
                 self.pending.clear()
         self.offers.clear()
+
+    def upcoming(self, current: Current, now: int) -> Microplan | None:
+        """Only the strongest current, actionable result merits advance preparation."""
+        pool = (*self.pending.values(), *self.offers)
+        self.offers.clear()
+        self.pending.clear()
+        best = max(
+            (
+                o
+                for o in pool
+                if o.valid(current, now) and priority(o.plan) >= 3 and not self.repeats(o.plan, now)
+            ),
+            key=lambda o: (priority(o.plan), o.candidate.candidate_order.key()),
+            default=None,
+        )
+        if best:
+            p = best.plan
+            self.pending[p.actors[0][0]] = best
+            return p
+        return None
 
     def choose(self, current: Current, now: int) -> Offer | None:
         pool = list(self.offers)

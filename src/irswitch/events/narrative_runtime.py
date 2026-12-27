@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import threading
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
@@ -25,7 +26,13 @@ from irswitch.contracts.context import ContextBatchPart
 from irswitch.contracts.runtime_catalog import load_runtime_catalog as load_narrative_catalog
 from irswitch.events.commentary_microplan import Microplan, digest
 from irswitch.events.detector_bank import DetectorBank
-from irswitch.events.director_memory import BATTLES, POSITIONS, DirectorMemory, update_battle
+from irswitch.events.director_memory import (
+    BATTLES,
+    POSITIONS,
+    DirectorMemory,
+    confirmed_order,
+    update_battle,
+)
 from irswitch.events.episode_registry import EpisodeIntent, EpisodeRegistry
 from irswitch.events.exposure_store import ExposureIntent, ExposureStore
 from irswitch.events.freshness_commit import (
@@ -323,6 +330,7 @@ class NarrativeRuntime:
         director_56_enabled: Callable[[], bool] | None = None,
         realization_wording_policy: Callable[[], str] | None = None,
         on_microplan_spoken: Callable[[Microplan], None] | None = None,
+        prepare_microplan: Callable[[Microplan], bool] | None = None,
         on_silence_due: Callable[[], None] | None = None,
         on_trace: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> None:
@@ -334,11 +342,14 @@ class NarrativeRuntime:
         self._memory = DirectorMemory()
         self._realization_wording_policy = realization_wording_policy
         self._on_microplan_spoken = on_microplan_spoken
+        self._prepare_microplan = prepare_microplan
+        self._voice_obsolete: threading.Event | None = None
         self._on_silence_due = on_silence_due
         self._on_trace = on_trace
         self._microplans: dict[tuple[int, int], Microplan] = {}
         self._current_microplans: dict[tuple[str, str], Microplan] = {}
         self._microplan_session: str | None = None
+        self._microplan_epoch: int | None = None
         self._selected_microplan: Microplan | None = None
         self._runtime: RuntimeState = "disabled"
         self._lane: LaneState = "idle"
@@ -1009,6 +1020,10 @@ class NarrativeRuntime:
                 token = self.current_utterance_token()
                 if token is None or self._tts_effect is None:
                     continue
+                self._voice_obsolete = None
+                if token.get("director57"):
+                    self._voice_obsolete = threading.Event()
+                    token = {**token, "obsolete": self._voice_obsolete.is_set}
                 self._tts_task = asyncio.create_task(
                     self._run_worker(self._tts_effect, token, "_tts_task"),
                     name="narrative-tts",
@@ -1037,6 +1052,10 @@ class NarrativeRuntime:
                     ),
                     name=f"narrative-silence-{generation}",
                 )
+            elif effect == "effect:prepare_microplan" and self._prepare_microplan:
+                for offer in tuple(self._memory.pending.values()):
+                    if offer.valid(self._current_microplans, int(time.monotonic() * 1000)):
+                        self._prepare_microplan(offer.plan)
             elif effect == "effect:request_silence_fact":
                 if self._on_silence_due is not None:
                     try:
@@ -1322,6 +1341,15 @@ class NarrativeRuntime:
         if command.kind in {"MAILBOX_RECOVERY", "SHUTDOWN", "CONFIG_UPDATE"}:
             self._memory.clear()
         disposition, effects = handlers[command.kind](command)
+        if self._voice_obsolete is not None and (
+            not self._utterance
+            or command.kind in {"MAILBOX_RECOVERY", "SHUTDOWN", "CONFIG_UPDATE"}
+            or command.kind == "APPLY_CONTEXT_BATCH"
+            and not self._microplan_is_current(
+                self._utterance, now_ms=int(command.enqueued_mono_ms)
+            )
+        ):
+            self._voice_obsolete.set()
         if self._memory.returning and self.mailbox_empty() and self._memory.publication is None:
             if self._lane == "idle" and self._run_director_56():
                 self._choose_56(effects)
@@ -1421,12 +1449,50 @@ class NarrativeRuntime:
                 if self._microplan_session != session:
                     self._current_microplans.clear()
                     self._microplan_session = session
+                    self._microplan_epoch = None
                     self._memory.clear()
                 previous = self._current_microplans.pop(
                     (session, str(identity["correlationId"])), None
                 )
             raw = event.payload.get("microplan")
             parsed = Microplan.from_dict(raw) if isinstance(raw, dict) else None
+            if (
+                parsed
+                and self._realization_wording_policy
+                and self._realization_wording_policy() == "director_story_57"
+            ):
+                epoch = dict(parsed.story_fields).get("epoch")
+                if isinstance(epoch, int) and epoch != self._microplan_epoch:
+                    self._microplan_epoch = epoch
+                    self._current_microplans.clear()
+                    self._memory.clear()
+                    previous = None
+                fields = dict(parsed.input_fields)
+                pos = fields.get("finish_position", fields.get("current_position"))
+                if pos is not None:
+                    subject = parsed.actors[0][0]
+                    old_position = self._memory.positions.get(subject)
+                    if old_position and (
+                        parsed.beat_id == "FINISH"
+                        or dict(old_position.input_fields).get("new_position") != pos
+                    ):
+                        self._memory.position(subject, None, self._current_microplans)
+                if self._memory.finished_session == parsed.session_id and parsed.beat_id in {
+                    "INCIDENT_AFTERMATH",
+                    "BACK_UNDER_WAY",
+                    "FINISH",
+                }:
+                    parsed = None
+                elif (
+                    previous
+                    and self._lane == "committed"
+                    and self._utterance
+                    and self._utterance.get("director57")
+                    and previous == self._selected_microplan
+                    and identity.get("phase") in {"ACTIVE", "UPDATE", "COMPACT"}
+                    and confirmed_order(previous, parsed, str(self._utterance.get("text", "")))
+                ):
+                    parsed = previous
             if (
                 use_56
                 and previous
@@ -2035,7 +2101,19 @@ class NarrativeRuntime:
             self._memory.publication = None
             if self._lane in {"committed", "speaking", "stopping"}:
                 if self._speech_source_kind == "narrative" and self._lane != "stopping":
-                    self._memory.remember_results()
+                    if (
+                        self._realization_wording_policy
+                        and self._realization_wording_policy() == "director_story_57"
+                    ):
+                        if (
+                            self._memory.upcoming(
+                                self._current_microplans, int(time.monotonic() * 1000)
+                            )
+                            and self._lane == "speaking"
+                        ):
+                            effects.append("effect:prepare_microplan")
+                    else:
+                        self._memory.remember_results()
                 else:
                     self._memory.clear()
                 effects.append("truth_updated_without_barge_in")
@@ -2404,8 +2482,14 @@ class NarrativeRuntime:
                 isinstance(self._realization, dict)
                 and isinstance(self._realization.get("microplan"), dict)
                 and self._realization.get("wordingPolicy")
-                in {"experimental_free", "director_story"}
+                in {"experimental_free", "director_story", "director_story_57"}
                 and command.payload.get("backend") == "qwen_compiled"
+            ),
+            director_recap=(
+                isinstance(self._realization, dict)
+                and self._realization.get("wordingPolicy") == "director_story_57"
+                and isinstance(self._realization.get("microplan"), dict)
+                and self._realization["microplan"].get("beat_id") == "FINISH"
             ),
             now_ms=int(command.enqueued_mono_ms),
             deadline_mono_ms=int(command.enqueued_mono_ms) + 60_000,
@@ -2536,6 +2620,8 @@ class NarrativeRuntime:
         beat_id = self._realization.get("beatId")
         if "microplan" in self._realization:
             self._utterance["microplan"] = self._realization["microplan"]
+            if self._realization.get("wordingPolicy") == "director_story_57":
+                self._utterance["director57"] = True
             self._utterance["configSignature"] = self._realization.get("configSignature")
         opportunity_id = self._opportunity_id
         self._begin_speech_projection(
@@ -2668,6 +2754,15 @@ class NarrativeRuntime:
             "SPEECH_FAILED": "failed",
         }.get(str(command.kind), "failed")
         completed_accepted = self._lane == "speaking" and command.kind == "SPEECH_COMPLETED"
+        superseded = bool(
+            self._lane == "committed"
+            and command.kind == "SPEECH_FAILED"
+            and self._utterance
+            and self._utterance.get("director57")
+            and not self._microplan_is_current(
+                self._utterance, now_ms=int(command.enqueued_mono_ms)
+            )
+        )
         source_kind = self._speech_source_kind
         director_policy = self._terminal_director_policy
         self._retain_speech_terminal(
@@ -2698,7 +2793,7 @@ class NarrativeRuntime:
         elif source_kind == "narrative":
             self._invalidate_episode(effects)
         if (
-            completed_accepted
+            (completed_accepted or superseded)
             and may_reenter_director
             and self._memory.pending
             and self._run_director_56()

@@ -239,6 +239,7 @@ def speak(
     locale: str = "en",
     cancelled: CancelProbe | None = None,
     before_play: Callable[[], None] | None = None,
+    on_signal: Callable[[int], None] | None = None,
 ) -> None:
     """Blocking synth + play. Raises PlaybackInterrupted on hard interrupt."""
     if cancelled is not None and cancelled():
@@ -271,6 +272,7 @@ def speak(
     if audio.ndim > 1:
         audio = np.mean(audio, axis=1).astype(np.float32)
     src_sr = int(getattr(engine, "sample_rate", 44100) or 44100)
+    first = np.flatnonzero(np.abs(audio) > 0.003) if on_signal else None
     last_error: Exception | None = None
     with _windows_com():
         devices = _query_output_devices()
@@ -282,6 +284,8 @@ def speak(
                 raise RuntimeError(f"supertonic no output device matching {device!r}")
         started = False
         for device_idx in candidates:
+            if cancelled is not None and cancelled():
+                raise PlaybackInterrupted
             hostapi_name = ""
             label = "default"
             if device_idx is not None:
@@ -309,6 +313,8 @@ def speak(
                 raise last_error
             raise RuntimeError("supertonic playback did not start")
         try:
+            if on_signal and first is not None and len(first):
+                on_signal(round(1000 * (time.monotonic() + int(first[0]) / src_sr)))
             while True:
                 if cancelled is not None and cancelled():
                     raise PlaybackInterrupted

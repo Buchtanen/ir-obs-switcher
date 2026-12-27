@@ -64,7 +64,8 @@ def send(rt, batch, active=True):
         narrative_run_active=active,
         director_56=rt._director_56_enabled(),
         director_story=bool(
-            rt._realization_wording_policy and rt._realization_wording_policy() == "director_story"
+            rt._realization_wording_policy
+            and rt._realization_wording_policy() in {"director_story", "director_story_57"}
         ),
     )
     assert pub

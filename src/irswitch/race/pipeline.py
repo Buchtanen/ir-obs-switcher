@@ -9,6 +9,7 @@ from typing import Any, NamedTuple, cast
 
 from irswitch.events.async_fanout import AsyncEventFanout
 from irswitch.events.audience import audiences_for_event
+from irswitch.events.director_57 import Fields, RaceHistory
 from irswitch.events.envelope import EventEnvelope
 from irswitch.events.stream import (
     CONTEXT_SCHEMA_VERSION,
@@ -52,6 +53,8 @@ class RacePipeline:
         self._session_id = str(self.sequence_allocator.session_id)
         self._run_epoch = 0
         self.story_registry = story_registry
+        self._history: RaceHistory | None = None
+        self._race: RaceState | None = None
 
     @property
     def session_id(self) -> str:
@@ -67,6 +70,7 @@ class RacePipeline:
             return None
         old = self._session_id
         self._session_id = normalized
+        self._history = None
         self._run_epoch = 0
         self.sequence_allocator.reset(normalized)
         self._context_version = 0
@@ -84,6 +88,7 @@ class RacePipeline:
         if run_epoch == self._run_epoch:
             return None
         self._run_epoch = run_epoch
+        self._history = None
         self._context_payload = None
         self._captured_monotonic_ms = 0
         if self.story_registry is not None:
@@ -112,7 +117,10 @@ class RacePipeline:
         system: Any | None = None,
         hud: dict[str, Any] | None = None,
         grid_story: bool = False,
+        director_57: bool = False,
     ) -> FrozenContextSnapshot:
+        self._history = (self._history or RaceHistory()) if director_57 else None
+        self._race = race if director_57 else None
         self._context_version += 1
         payload = build_context_payload(
             version=self._context_version,
@@ -194,6 +202,22 @@ class RacePipeline:
             if envelope.sequence <= 0 or envelope.session_id != self._session_id:
                 self.sequence_allocator.stamp(envelope)
             audiences = audiences_for_event(envelope.event_type)
+            director_fields: Fields = ()
+            if (
+                self._history
+                and self._race
+                and self._race.connected
+                and self._race.data_quality != "stale"
+                and (self._race.stale_for_ms or 0) <= 3000
+            ):
+                director_fields = self._history.observe(
+                    envelope,
+                    hero=self._race.player_car_idx,
+                    lap=self._race.lap,
+                    position=self._race.position,
+                    class_position=self._race.class_position,
+                    player_name=self._race.player_name,
+                )
             story_payload = None
             if self.story_registry is not None and "commentary" in audiences:
                 story_payload = self.story_registry.observe(envelope).to_dict()
@@ -208,6 +232,7 @@ class RacePipeline:
                     ),
                     overlay_payload=overlay_wire,
                     story_payload=story_payload,
+                    director_fields=director_fields,
                 )
             )
         self._batch_sequence += 1

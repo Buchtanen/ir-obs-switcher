@@ -19,6 +19,8 @@ from irswitch.events.stream import (
     thaw_envelope,
 )
 
+PLAN_TTL_MS = 5000
+
 M1_SYSTEM = (
     "Write a natural English motorsport commentary sentence for viewers. "
     "The application supplies exactly the current facts it wants expressed. "
@@ -75,6 +77,7 @@ class Microplan:
     allowed: tuple[str, ...]
     input_fields: tuple[tuple[str, str | int | float], ...] = ()
     story_fields: tuple[tuple[str, str | int | float], ...] = ()
+    race_fields: tuple[tuple[str, str | int | float], ...] = ()
 
     @property
     def digest(self) -> str:
@@ -94,6 +97,7 @@ class Microplan:
             "allowed": list(self.allowed),
             "input_fields": [list(x) for x in self.input_fields],
             **({"story_fields": [list(x) for x in self.story_fields]} if self.story_fields else {}),
+            **({"race_fields": [list(x) for x in self.race_fields]} if self.race_fields else {}),
         }
 
     @classmethod
@@ -106,6 +110,7 @@ class Microplan:
                 "allowed": tuple(data["allowed"]),
                 "input_fields": tuple(tuple(x) for x in data.get("input_fields", ())),
                 "story_fields": tuple(tuple(x) for x in data.get("story_fields", ())),
+                "race_fields": tuple(tuple(x) for x in data.get("race_fields", ())),
             }
         )
 
@@ -220,7 +225,7 @@ def _three_car_plan(
         revision=accepted.sequence,
         session_id=batch.session_id,
         correlation_id=e.correlation_id or accepted.event_id,
-        expires_ms=int(e.monotonic_ms) + 5000,
+        expires_ms=int(e.monotonic_ms) + PLAN_TTL_MS,
         subject=subject,
         actors=tuple(
             (str(i), name) for i, name in zip(indices, (subject, front, rear), strict=True)
@@ -360,7 +365,11 @@ def plan_from_accepted(
             return None
         claims = (f"moves from P{old_position} to P{new_position}",)
     elif kind == "FINISH":
-        position = _place(metrics.get("position")) or _place(metrics.get("classPosition"))
+        class_finish = _place(metrics.get("classPosition"))
+        if class_finish and dict(accepted.director_fields).get("class_finish") == class_finish:
+            position: int | None = class_finish
+        else:
+            position = _place(metrics.get("position")) or class_finish
         if position is None:
             return None
         claims = (f"finishes in P{position}",)
@@ -613,7 +622,7 @@ def plan_from_accepted(
         revision=accepted.sequence,
         session_id=batch.session_id,
         correlation_id=envelope.correlation_id or accepted.event_id,
-        expires_ms=int(envelope.monotonic_ms) + 5000,
+        expires_ms=int(envelope.monotonic_ms) + PLAN_TTL_MS,
         subject=subject,
         actors=actors,
         facts=tuple(

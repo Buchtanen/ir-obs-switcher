@@ -12,6 +12,7 @@ ownership. Not exported from ``events/__init__.py``.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from irswitch.contracts.primitives import ContractViolation, LineageId, OccurrenceId
@@ -74,6 +75,8 @@ def adapt_batch_for_shadow(
             microplan = plan_from_accepted(accepted, batch, director_56=director_56)
             if microplan is not None and director_56 and director_story:
                 microplan = enrich_story(microplan, envelope, batch)
+                if accepted.director_fields:
+                    microplan = replace(microplan, race_fields=accepted.director_fields)
             payload = {
                 "sourceIdentity": {
                     "mode": envelope.mode,

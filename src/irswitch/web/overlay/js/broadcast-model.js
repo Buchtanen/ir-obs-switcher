@@ -1,5 +1,5 @@
 /** Broadcast V5. Consume the overlay stream only. No speech or model dependency. */
-import { fmtDelta, fmtGap, fmtLapTime } from "./timing-format.js?v=1.2.22";
+import { fmtDelta, fmtGap, fmtLapTime } from "./timing-format.js?v=1.2.23";
 
 const battles = new Set([
   "HUNTING", "HUNTED", "APPROACH", "ATTACK_RANGE", "SIDE_BY_SIDE",
@@ -26,6 +26,10 @@ function opponent(race, stories, side, axis, copy) {
   if (!car || car.car_idx == null || !car.display_name) return null;
   const front = side === "ahead";
   const match = stories.find(event => {
+    if (event.eventType === "BATTLE_FOR_POSITION") {
+      const target = event.metrics?.[front ? "frontTargetCarIdx" : "rearTargetCarIdx"];
+      return target != null && String(target) === String(car.car_idx);
+    }
     const target = event.metrics?.targetCarIdx ?? event.target?.carId;
     const direction = event.metrics?.direction;
     return battles.has(event.eventType) && String(target) === String(car.car_idx)
@@ -39,8 +43,25 @@ function opponent(race, stories, side, axis, copy) {
       (front ? rank >= race[axis] : rank <= race[axis])) return null;
   return {
     active: Boolean(match),
+    match, gap,
     row: [place(rank), car.display_name, alongside ? copy["broadcast.alongside"] : fmtGap(gap)],
   };
+}
+
+function battleContext(front, rear, copy) {
+  const trio = front?.match;
+  if (trio && trio === rear?.match && trio.director57?.closer_side) {
+    const side = trio.director57.closer_side;
+    if (side === "behind" && rear.gap < front.gap) return copy["broadcast.closest_rear"] || "";
+    if (side === "ahead" && front.gap < rear.gap) return copy["broadcast.closest_front"] || "";
+    return "";
+  }
+  const info = (front?.match || rear?.match)?.director57;
+  if (info?.duel_turn) return copy["broadcast.reversed"] || "";
+  if (info?.gap_change === "closing" || info?.gap_change === "opening") {
+    return copy["broadcast." + info.gap_change] || "";
+  }
+  return "";
 }
 
 function timing(event, copy) {
@@ -69,8 +90,16 @@ function noticeFor(event, copy) {
   const m = event.metrics || {};
   const title = copy[event.copy?.headlineToken];
   switch (event.eventType) {
-    case "FINISH":
+    case "FINISH": {
+      const position = event.director57?.class_finish ?? m.position;
+      if (event.director57 && place(position)) {
+        const best = event.director57.best_observed_position;
+        const detail = place(best) && best < position && copy["broadcast.earlier_best"]
+          ? copy["broadcast.earlier_best"] + " " + place(best) : "";
+        return { title: copy["session.finish"], value: place(position), detail, rank: 10 };
+      }
       return { title: copy["session.finish"], value: copy["broadcast.finish"], rank: 10 };
+    }
     case "INCIDENT":
       return { title: copy["exception.incident"], value: positive(m.value) ? "+" + m.value + "x" : "",
         tone: "yellow", rank: 9 };
@@ -157,15 +186,23 @@ export class Broadcast {
     }
     if (!live(this.race)) return;
     if (msg.type === "STATE_SNAPSHOT") {
-      this.active.clear();
+      const previous = this.active;
+      this.active = new Map();
       for (const story of msg.activeStories || []) {
         if (battles.has(story?.eventType) && !["EXIT", "RESULT"].includes(story.phase)) {
-          this.active.set(key(story), story);
+          if (story.metrics?.runEpoch != null && story.metrics.runEpoch !== (this.race.run_epoch ?? 0)) continue;
+          const prior = previous.get(key(story));
+          // A HUD snapshot can re-publish the same event without its optional projection.
+          const reuse = !story.director57 && prior?.director57 && story.eventId &&
+            story.eventId === prior.eventId && story.sessionId === prior.sessionId &&
+            story.eventType === prior.eventType;
+          this.active.set(key(story), reuse ? {...story, director57: prior.director57} : story);
         }
       }
       return;
     }
     if (msg.type !== "event" || msg.format !== "v4") return;
+    if (msg.metrics?.runEpoch != null && msg.metrics.runEpoch !== (this.race.run_epoch ?? 0)) return;
     const id = key(msg);
     if (msg.phase === "EXIT") {
       this.active.delete(id);
@@ -183,7 +220,8 @@ export class Broadcast {
       if (prior.rank > candidate.rank) return;
       if (prior.value === candidate.value && prior.title === candidate.title) return;
     }
-    const hold = Math.min(8000, Math.max(1000, msg.presentation?.minHoldMs || 4500));
+    const min = msg.director57 ? (msg.eventType === "FINISH" ? 8000 : 4500) : 1000;
+    const hold = Math.min(8000, Math.max(min, msg.presentation?.minHoldMs || 4500));
     this.notice = { ...candidate, id, until: now + hold };
   }
 
@@ -204,24 +242,26 @@ export class Broadcast {
     const phase = copy["broadcast." + (finished ? "results" : mode)] || copy["broadcast.generic"];
     const lap = racing && positive(r.lap)
       ? r.lap + (positive(r.total_laps) && r.total_laps >= r.lap ? " / " + r.total_laps : "") : "";
-    let title = "", ahead = null, behind = null;
+    let title = "", context = "", ahead = null, behind = null;
     if (finished) title = copy["session.finish"];
     else if (pit) title = copy[r.player_in_pit_stall ? "pit.stopped" : "pit.lane"];
     else if (r.flag_yellow) title = copy["broadcast.caution"];
     else if (racing && !r.mute_field && this.active.size) {
-      const stories = [...this.active.values()];
+      const stories = [...this.active.values()].sort((a,b) =>
+        Number(b.eventType === "BATTLE_FOR_POSITION") - Number(a.eventType === "BATTLE_FOR_POSITION"));
       const front = opponent(r, stories, "ahead", axis, copy);
       const rear = opponent(r, stories, "behind", axis, copy);
       if (front?.active || rear?.active) {
         title = copy["broadcast.battle"] + " " + (front?.active ? front.row[0] : rank);
         ahead = front?.row || null;
         behind = rear?.row || null;
+        context = battleContext(front, rear, copy);
       }
     }
     if (!title && r.is_final_lap && racing) title = copy["session.final_lap"];
     if (this.notice && (this.notice.until <= now ||
         (this.notice.rank < 5 && (ahead || behind || pit || r.flag_yellow)) ||
         (finished && this.notice.rank < 10))) this.notice = null;
-    return { player, title, ahead, behind, lap, phase, notice: this.notice };
+    return { player, title, context, ahead, behind, lap, phase, notice: this.notice };
   }
 }

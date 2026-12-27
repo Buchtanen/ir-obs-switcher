@@ -14,13 +14,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, Literal, Protocol, cast
 
 from irswitch.commentary.graph import GraphNode, TtsLimits
-from irswitch.commentary.tts import CommentaryUtterance, detect_backend, speak_text
+from irswitch.commentary.tts import CommentaryUtterance, ProcessTtsSink, detect_backend, speak_text
 from irswitch.contracts.command import NarrativeCommand
+from irswitch.events.commentary_microplan import PLAN_TTL_MS
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +51,7 @@ _BRIDGE_NODE = GraphNode(
 
 def _bridge_utterance(text: str, token: dict[str, Any], *, locale: str) -> CommentaryUtterance:
     utterance_id = str(token.get("utteranceId") or "utterance:bridge")
+    plan = token.get("microplan") if token.get("director57") else None
     return CommentaryUtterance(
         node_id=_BRIDGE_NODE.id,
         locale=locale,
@@ -60,6 +63,12 @@ def _bridge_utterance(text: str, token: dict[str, Any], *, locale: str) -> Comme
         estimated_seconds=max(1.0, len(text) / 12.0),
         node=_BRIDGE_NODE,
         priority=0,
+        start_by_ms=plan.get("expires_ms") if plan else None,
+        source_ms=plan["expires_ms"] - PLAN_TTL_MS if plan else None,
+        source_event=plan.get("event_id") if plan else None,
+        obsolete=token.get("obsolete") if plan else None,
+        recap=bool(plan and plan.get("beat_id") == "FINISH"),
+        on_output=token.get("on_output") if plan else None,
     )
 
 
@@ -164,7 +173,31 @@ def build_tts_effect(
             return
 
         try:
-            if sink is not None:
+            if (
+                isinstance(sink, ProcessTtsSink)
+                and token.get("director57")
+                and resolved_backend == "supertonic"
+            ):
+                # Only a successful PCM handoff advances spoken history in 5.7.
+                started = threading.Event()
+                item = _bridge_utterance(text, {**token, "on_output": started.set}, locale=locale)
+                sink.enqueue(item)
+                deadline = time.monotonic() + idle_timeout_s
+                while not started.is_set():
+                    if sink.result_for(item.event_id) is not None or time.monotonic() >= deadline:
+                        if started.is_set():
+                            break
+                        yield _tts_callback(
+                            "SPEECH_FAILED",
+                            token,
+                            mono_ms=int(time.monotonic() * 1000),
+                            backend=resolved_backend,
+                            worker_sequence=1,
+                        )
+                        return
+                    await asyncio.sleep(0.01)
+                mono_ms = int(time.monotonic() * 1000)
+            elif sink is not None:
                 sink.enqueue(_bridge_utterance(text, token, locale=locale))
             else:
                 # speak_text path has no separate accept boundary before audio;

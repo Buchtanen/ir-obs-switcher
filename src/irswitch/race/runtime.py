@@ -466,6 +466,7 @@ class RaceRuntime:
                 director_56_enabled=lambda: model_client.settings().director_56,
                 realization_wording_policy=lambda: model_client.settings().effective_wording_policy,
                 on_microplan_spoken=model_client.note_spoken,
+                prepare_microplan=model_client.prepare,
                 on_silence_due=self._request_narrative_silence_fact,
                 on_trace=self._record_trace,
                 command_journal_path=None,
@@ -919,6 +920,7 @@ class RaceRuntime:
             system=self._last_system,
             hud=self._empty_hud() if hud is None else hud,
             grid_story=bool(overlay.race_observer.grid_story),
+            director_57=bool(self._commentary_model and self._commentary_model.settings().uses_57),
         )
 
     def _reset_situation_facts(self) -> None:
