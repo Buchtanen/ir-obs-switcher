@@ -265,6 +265,10 @@ def _roles(text: str, plan: Microplan) -> list[str]:
     if re.search(r"\b[A-Z][a-z]{2,}\b", line.split(" ", 1)[-1]):
         reasons.append("unknown_name")
     kind = plan.beat_id
+    if len(plan.actors) == 1 and re.search(
+        r"\b(?:pressur\w*|chases?|chasing|hunts?|hunting|pursuit|battl\w*|closing in)\b", line, re.I
+    ):
+        reasons.append("rival_unprovided")
     if kind == "BATTLE_FOR_POSITION":
         if re.search(r"\b(?:RIVAL|REAR)\b(?:(?!\bHERO\b).)*\bP\d+\b", line, re.I):
             reasons.append("position_actor_ambiguous")
@@ -293,6 +297,7 @@ def _roles(text: str, plan: Microplan) -> list[str]:
             r"HERO [^,;]{0,32}ahead of RIVAL|HERO ahead of RIVAL|RIVAL (?:is )?(?:just )?behind HERO|"
             r"HERO (?:now )?has RIVAL [^,;]{0,32}\bbehind\b|RIVAL,? (?:who )?is (?:now )?behind|"
             r"RIVAL (?:is )?(?:chasing|pressuring) HERO|"
+            r"\bunder pressure,\s*HERO\b|\bHERO (?:is |now )?(?:under|faces) pressure\b|"
             r"\b(?:loses? ground|losing ground|(?:stretches|widens|extends) (?:the |their )?(?:gap|lead)|"
             r"(?:gap|lead) (?:is )?(?:widen\w*|grow\w*|increas\w*))\b",
             line,
@@ -306,7 +311,7 @@ def _roles(text: str, plan: Microplan) -> list[str]:
             or re.search(
                 r"REAR (?:just |is )?(?:out )?(?:ahead|in front)|RIVAL (?:is )?behind|"
                 r"(?:ahead of|in front of) RIVAL|behind REAR|"
-                r"\b(?:closing|catching|gaining|reeling|pulling away)\b",
+                r"\b(?:closing|closes|close in|catching|catches|gaining|gains?|reeling|reels?|pulling away|pulls away)\b",
                 line,
                 re.I,
             )

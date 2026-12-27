@@ -169,6 +169,7 @@ def test_reversed_three_car_line_is_rejected():
 
     p = projected(race(1, "BATTLE_FOR_POSITION"))
     assert not story_reasons("Mori ahead and Vega behind, Alex is boxed in at P7.", p)
+    assert not story_reasons("Mori ahead and Vega close behind, Alex is boxed in at P7.", p)
     assert story_reasons("Vega ahead and Mori behind, Alex is boxed in at P7.", p)
     assert story_reasons("Mori trails Alex and Vega is out in front.", p)
     assert story_reasons("Mori ahead of Alex, with Vega out in front.", p)
@@ -212,6 +213,21 @@ def test_snapshot_must_not_announce_a_pass_or_swap_the_two_gaps():
     p = projected(race(1, "BATTLE_FOR_POSITION"))
     assert story_reasons("Mori is 0.47 seconds ahead of Alex with Vega behind.", p)
     assert not story_reasons("Mori is 0.71 seconds ahead of Alex with Vega behind.", p)
+
+
+@pytest.mark.parametrize(
+    "kind,line",
+    [
+        ("FIELD_FACT", "Buchtanen is P7 on lap 2 and faces pressure."),
+        ("HUNTING", "Under pressure, Buchtanen is closing on Mori."),
+        ("BATTLE_FOR_POSITION", "Mori is ahead of Alex in P7, while Vega closes in behind."),
+    ],
+)
+def test_pressure_and_movement_need_director_evidence(kind, line):
+    from irswitch.events.director_story import story_reasons
+
+    p = projected(race(1, kind))
+    assert story_reasons(line, p)
 
 
 def test_do_not_speak_a_reduction_as_an_absolute_gap(monkeypatch):
