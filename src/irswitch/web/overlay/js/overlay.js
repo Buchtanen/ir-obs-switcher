@@ -1,8 +1,8 @@
-import { openOverlaySocket } from "./overlay-socket.js?v=1.2.23";
+import { openOverlaySocket } from "./overlay-socket.js?v=1.2.24";
 import { DisplayManager, applySysinfo, applyPersistentArt } from "./display.js";
 
 /** Bump with index.html ?v= so OBS CEF does not keep stale JS/CSS. */
-const OVERLAY_ASSET_VER = "1.2.23";
+const OVERLAY_ASSET_VER = "1.2.24";
 
 function fixtureHud() {
   return (

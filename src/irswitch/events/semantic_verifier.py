@@ -265,7 +265,12 @@ class SemanticVerifier:
             # These are input-derived complete realizations, supplied before IO.
             # Names may contain accents; this does not change the EN grammar.
             if intent.text.casefold() in {text.casefold() for text in intent.allowed_sentences}:
-                reasons = [reason for reason in reasons if reason != "non_en_contract"]
+                # The exact pre-authorized local recap follows the same per-sentence
+                # size and punctuation limits as the remote two-sentence delivery.
+                if intent.director_recap and ". " in intent.text:
+                    reasons = free_wording_reasons(intent.text, recap=True)
+                else:
+                    reasons = [reason for reason in reasons if reason != "non_en_contract"]
             else:
                 reasons.append("required_missing")
         if not reasons and not intent.experimental_free_wording:

@@ -37,7 +37,7 @@ def is_active_racer(snap: TelemetrySnapshot, car_idx: int, player_idx: int) -> b
     if car_idx == player_idx:
         return False
     surface = _get(snap.car_idx_track_surface, car_idx)
-    if isinstance(surface, (int, float)) and int(surface) == 0:
+    if isinstance(surface, (int, float)) and int(surface) in {-1, 0, 1}:
         return False
     on_pit = _get(snap.car_idx_on_pit_road, car_idx)
     if on_pit is True:

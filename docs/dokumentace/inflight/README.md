@@ -44,6 +44,16 @@ mode = shadow
 
 Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro běžnou aktualizaci nebo C pro živější formulaci souboje. Model dostane až tři ověřené varianty a vybere jednu anglickou větu do 24 slov. Pokud existuje jiná možnost, režie vynechá začátky posledních tří přijatých vět z posledních 120 s. Starší údaje se do výběru formulací nekopírují. Rozpočet 512 tokenů je pevný. Role jezdců, čísla a jednotky se kontrolují proti platnému podkladu. Při odmítnutí může zaznít připravená věta ze stejného podkladu.
 
+### Director 5.8
+
+[Volitelný profil](../../../CONFIG.md) rozlišuje uvítání streamu v OBS a úvod do každé části víkendu. Úvod má až tři pokusy s odstupem 9 s. Další čekající úvod dostane prostor 13 s po potvrzeném přehrání. Projev vychází z pohledu palubní kamery. Jméno vlastního jezdce se do zadání ani zálohy nedává. Jména soupeřů zůstávají pro rozlišení vztahů. Rozbor obou odstupů míří na 8 až 14 s. Při chybějících podkladech režie vynechá pouhé zopakování pořadí.
+
+Během závodu ve stavu `SessionState=4` řadíme vozy podle `CarIdxLapCompleted + CarIdxLapDistPct` v celkovém pořadí i ve třídách. Výpočet zachovává místa neznámých vozů, krátký výpadek překlene až na 2 s a při skoku do boxů podrží poslední polohu. Po změně stavu závodu a mimo závod platí pořadí SDK. Odstupy jsou odhady. Při testu sleduj průjezd cílem, odtah, smíšené třídy a zpožděný výsledek. Samotný záznam IBT bez polí soupeřů pro tento test nestačí.
+
+Ověřený výjezd mimo trať za jeden bod řešíme stručně. Při přírůstku alespoň dvou bodů a poklesu rychlosti alespoň 9 m/s během nejvýše 0,45 s při zpomalení nejméně 24 m/s² připouštíme možný kontakt. Prahy jsou pracovní a vyžadují další ověření. Bez důkazů se nehlásí příčina ani viník. Po zastavení čeká hlášení ztráty pozic na ustálení nejméně 6,5 s. Čas kola se při nesouladu s časomírou nevysílá.
+
+Pro zobrazení jednobodových výjezdů ve V5 použij `[events] incident_min_delta = 1` a `[race_observer] incident_classify = true`. V5 zobrazuje kartu pod horní lištou vlevo. Po ukončení souboje může stejný blízký vůz zůstat ještě 1,5 s se současným odstupem. Změna soupeře, pořadí nebo ztráta dat kartu ruší. V cíli se počítají dokončená kola. Při testu v OBS ověř souběh s HF8 a porovnej potvrzení přehrání s tím, co je skutečně slyšet.
+
 ### Director 5.7
 
 Při obrácení rolí ve stejném souboji přebírají navazující aktualizace informaci o změně nejvýše 4,5 s od prvního pozorování. První aktualizace ve stejném snímku tak údaj nesmaže. Nový vztah jej nezdědí.

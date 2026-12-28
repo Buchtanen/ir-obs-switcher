@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections import deque
+
 from irswitch.iracing.session_flags import decode_session_flags
 from irswitch.overlay.models import OpponentInfo, RaceState, TelemetrySnapshot
 from irswitch.overlay.session import overlay_mode_from_session_type
 from irswitch.overlay.settings import BattleSettings
 from irswitch.race.history import GapHistory
+from irswitch.race.live_order import LiveOrder
 from irswitch.race.opponents import (
     class_position_of,
     estimated_gap_seconds,
@@ -29,6 +32,10 @@ class RaceContextAnalyzer:
         self._last_ahead_idx: int | None = None
         self._last_behind_idx: int | None = None
         self._session_end = SessionEndTracker()
+        self._order = LiveOrder()
+        self.live_snapshot: TelemetrySnapshot | None = None
+        self._speeds: deque[tuple[float, float]] = deque(maxlen=32)
+        self._impact: tuple[float, float] | None = None
 
     def reset(self) -> None:
         self._ahead_history.clear()
@@ -36,12 +43,50 @@ class RaceContextAnalyzer:
         self._last_ahead_idx = None
         self._last_behind_idx = None
         self._session_end.reset()
+        self._order.reset()
+        self.live_snapshot = None
+        self._speeds.clear()
+        self._impact = None
+
+    def _impact_loss(self, snap: TelemetrySnapshot) -> float | None:
+        """Only abrupt deceleration. An incident edge is still required for contact."""
+        now, speed = snap.timestamp, snap.speed_mps
+        if (
+            speed is None
+            or snap.on_pit_road
+            or snap.player_tow_time
+            or snap.data_quality != "ok"
+            or (snap.stale_for_ms or 0) > 2000
+        ):
+            self._speeds.clear()
+            self._impact = None
+            return None
+        if self._speeds and now < self._speeds[-1][0]:
+            self._speeds.clear()
+            self._impact = None
+        while self._speeds and now - self._speeds[0][0] > 0.45:
+            self._speeds.popleft()
+        self._speeds.append((now, speed))
+        # Retain short impacts when the incident counter arrives a tick later.
+        loss = max(
+            (
+                before - speed
+                for start, before in self._speeds
+                if 0 < now - start and before - speed >= max(9.0, 24 * (now - start))
+            ),
+            default=None,
+        )
+        if loss is not None:
+            self._impact = (now, loss)
+        return self._impact[1] if self._impact and now - self._impact[0] <= 0.4 else None
 
     def analyze(self, snap: TelemetrySnapshot) -> RaceState:
         player_idx = snap.player_car_idx
         if not snap.connected or player_idx is None:
             self.reset()
             return RaceState(connected=False)
+        snap = self._order.project(snap)
+        self.live_snapshot = snap
         ahead_idx, behind_idx = relevant_ahead_behind(snap)
         if ahead_idx != self._last_ahead_idx:
             self._ahead_history.clear()
@@ -149,6 +194,7 @@ class RaceContextAnalyzer:
             pit_repair_left=snap.pit_repair_left,
             pit_opt_repair_left=snap.pit_opt_repair_left,
             speed_mps=snap.speed_mps,
+            impact_speed_loss_mps=self._impact_loss(snap),
             session_flags=snap.session_flags,
             session_flag_names=flags.names,
             flag_checkered=flags.checkered,
@@ -165,7 +211,14 @@ def _class_standings(snap: TelemetrySnapshot, player_idx: int) -> list[tuple[int
     for car_idx in range(n):
         if car_idx != player_idx and not same_class(snap, car_idx, player_idx):
             continue
-        if car_idx != player_idx and not is_active_racer(snap, car_idx, player_idx):
+        if (
+            car_idx != player_idx
+            and (
+                snap.session_state != 4
+                or overlay_mode_from_session_type(snap.session_type) != "RACE"
+            )
+            and not is_active_racer(snap, car_idx, player_idx)
+        ):
             continue
         cp = class_position_of(snap, car_idx)
         if cp is None or cp <= 0:

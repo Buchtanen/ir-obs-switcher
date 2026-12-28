@@ -740,7 +740,24 @@ async def _realize_microplan(token: dict[str, Any], client: ModelClient) -> Narr
             ),
         )
     # The reducer froze plan.verify_payload() on its own token before IO.
-    text = plan.allowed[0]
+    from irswitch.events.director_58 import OPENINGS, fallback_58
+
+    if skip := client.editorial_silence(plan, cfg):
+        client.trace(
+            "realization_not_attempted",
+            {
+                "requestId": token.get("requestId"),
+                "eventId": plan.event_id,
+                "bundleHash": plan.digest,
+                "reason": "director_skip",
+                "detail": skip,
+            },
+        )
+        return _failed_realization_command(
+            token, now, failure_reason="realization_invalid_response", model_skip=True
+        )
+
+    text = fallback_58(plan) if cfg.uses_58 else plan.allowed[0]
     backend = "authored"
     started = now
     if cfg.enabled:
@@ -748,6 +765,8 @@ async def _realize_microplan(token: dict[str, Any], client: ModelClient) -> Narr
             client.submit_shadow(plan)
         else:
             candidate = await client.realize(plan)
+            if cfg.uses_58 and plan.beat_id in OPENINGS and isinstance(candidate, ModelSkip):
+                candidate = None
             if isinstance(candidate, ModelSkip):
                 return _failed_realization_command(
                     token,

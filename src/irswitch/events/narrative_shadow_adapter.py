@@ -40,6 +40,7 @@ def adapt_batch_for_shadow(
     narrative_run_active: bool = False,
     director_56: bool = False,
     director_story: bool = False,
+    director_58: bool = False,
 ) -> AdaptedPublication | None:
     """Adapt commentary-audience accepted events into one shadow publication.
 
@@ -72,11 +73,17 @@ def adapt_batch_for_shadow(
         fact_id = f"fact:shadow:{batch.stream_sequence}:{accepted.source_ordinal}:{index}"
         try:
             envelope = thaw_envelope(accepted.envelope)
-            microplan = plan_from_accepted(accepted, batch, director_56=director_56)
+            microplan = plan_from_accepted(
+                accepted, batch, director_56=director_56, director_58=director_58
+            )
             if microplan is not None and director_56 and director_story:
                 microplan = enrich_story(microplan, envelope, batch)
                 if accepted.director_fields:
                     microplan = replace(microplan, race_fields=accepted.director_fields)
+            if director_58 and director_story and director_56:
+                from irswitch.events.director_58 import project_58
+
+                microplan = project_58(accepted, batch, envelope, microplan)
             payload = {
                 "sourceIdentity": {
                     "mode": envelope.mode,

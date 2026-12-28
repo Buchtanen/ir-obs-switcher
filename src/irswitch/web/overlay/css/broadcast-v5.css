@@ -1,7 +1,7 @@
 /* Buchtanen Broadcast V5, 1920 × 1080 stage from the 5.1 storyboard. */
 @font-face {
   font-family: Race;
-  src: url("../fonts/BarlowCondensed-Bold.ttf?v=1.2.23") format("truetype");
+  src: url("../fonts/BarlowCondensed-Bold.ttf?v=1.2.24") format("truetype");
   font-display: swap;
 }
 
@@ -97,8 +97,8 @@ strong, b { font-weight: normal; }
 #behind, #ahead, #battle { animation: rise .2s ease-out; }
 .flash {
   --tone: #fff;
-  right: 48px;
-  bottom: 52px;
+  left: 48px;
+  top: 130px;
   padding: 15px 24px;
   border-left: 6px solid var(--tone);
   min-width: 345px;
@@ -114,7 +114,7 @@ strong, b { font-weight: normal; }
 .flash span { font-size: 26px; vertical-align: 7px; }
 #tech {
   bottom: 52px;
-  right: 48px;
+  right: 300px;
   border-right: 5px solid var(--red);
   display: flex;
   align-items: center;
@@ -133,8 +133,7 @@ strong, b { font-weight: normal; }
   border-right: 0;
   border-top: 3px solid var(--red);
 }
-#broadcast.full .tower, #broadcast.full .flash { bottom: 100px; }
-#broadcast.compact .flash { bottom: 136px; }
+#broadcast.full .tower { bottom: 100px; }
 @keyframes rise { from { transform: translateY(14px); opacity: 0; } }
-@keyframes enter { from { transform: translateX(26px); opacity: 0; } }
+@keyframes enter { from { transform: translateX(-26px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }

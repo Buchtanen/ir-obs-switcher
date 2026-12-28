@@ -62,6 +62,19 @@ def speakable_name_mix_for_car(driver_info: object, car_idx: int | None) -> tupl
     return ()
 
 
+def driver_classes_by_car_idx(driver_info: object, count: int) -> tuple[int | None, ...]:
+    """Class IDs for scoring slots when only the session roster has the mapping."""
+    classes: list[int | None] = [None] * count
+    for row in _drivers_list(driver_info):
+        if not isinstance(row, Mapping):
+            continue
+        idx = row.get("CarIdx")
+        class_id = row.get("CarClassID")
+        if type(idx) is int and 0 <= idx < count and type(class_id) is int and class_id >= 0:
+            classes[idx] = class_id
+    return tuple(classes) if any(v is not None for v in classes) else ()
+
+
 def driver_names_by_car_idx(driver_info: object) -> tuple[str | None, ...]:
     """Build a CarIdx-indexed tuple of speakable names from DriverInfo."""
     drivers = _drivers_list(driver_info)

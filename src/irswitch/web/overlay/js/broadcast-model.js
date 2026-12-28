@@ -1,5 +1,5 @@
 /** Broadcast V5. Consume the overlay stream only. No speech or model dependency. */
-import { fmtDelta, fmtGap, fmtLapTime } from "./timing-format.js?v=1.2.23";
+import { fmtDelta, fmtGap, fmtLapTime } from "./timing-format.js?v=1.2.24";
 
 const battles = new Set([
   "HUNTING", "HUNTED", "APPROACH", "ATTACK_RANGE", "SIDE_BY_SIDE",
@@ -94,15 +94,21 @@ function noticeFor(event, copy) {
       const position = event.director57?.class_finish ?? m.position;
       if (event.director57 && place(position)) {
         const best = event.director57.best_observed_position;
-        const detail = place(best) && best < position && copy["broadcast.earlier_best"]
+        const low = event.director57.lowest_observed_position;
+        const detail = event.director57.recovery && place(low) && low > position
+          ? place(low) + " → " + place(position)
+          : place(best) && best < position && copy["broadcast.earlier_best"]
           ? copy["broadcast.earlier_best"] + " " + place(best) : "";
         return { title: copy["session.finish"], value: place(position), detail, rank: 10 };
       }
       return { title: copy["session.finish"], value: copy["broadcast.finish"], rank: 10 };
     }
-    case "INCIDENT":
-      return { title: copy["exception.incident"], value: positive(m.value) ? "+" + m.value + "x" : "",
+    case "INCIDENT": {
+      const diagnosis = m.branch === "impact" ? copy["broadcast.impact"]
+        : m.branch === "off_track" ? copy["broadcast.limits"] : "";
+      return { title: diagnosis || copy["exception.incident"], value: positive(m.value) ? "+" + m.value + "x" : "",
         tone: "yellow", rank: 9 };
+    }
     case "INVALID_LAP":
       return { title: copy["exception.invalid_lap"], value: "", tone: "yellow", rank: 8 };
     case "POSITION_GAINED":
@@ -115,6 +121,7 @@ function noticeFor(event, copy) {
       return {
         title: copy[delta > 0 ? "position.gained" : "position.lost"],
         value: place(m.oldPosition) + " → " + place(m.newPosition),
+        position: m.newPosition,
         detail: (delta > 0 ? "+" : "") + delta,
         tone: delta > 0 ? "green" : "red", rank: 7,
       };
@@ -160,10 +167,12 @@ export class Broadcast {
     this.race = {};
     this.active.clear();
     this.notice = null;
+    this.linger = null;
   }
 
   receive(msg, now) {
     if (msg.type === "snapshot") {
+      this.linger = null;
       this.config = msg.v5 || {};
       this.race = msg.race || {};
       this.system = msg.system || {};
@@ -177,6 +186,7 @@ export class Broadcast {
       if (msg.domain === "race") {
         const next = msg.data || {};
         if (!live(next) || identity(next) !== identity(this.race)) {
+          this.linger = null;
           this.active.clear();
           this.notice = null;
         }
@@ -186,6 +196,7 @@ export class Broadcast {
     }
     if (!live(this.race)) return;
     if (msg.type === "STATE_SNAPSHOT") {
+      this.linger = null;
       const previous = this.active;
       this.active = new Map();
       for (const story of msg.activeStories || []) {
@@ -205,16 +216,24 @@ export class Broadcast {
     if (msg.metrics?.runEpoch != null && msg.metrics.runEpoch !== (this.race.run_epoch ?? 0)) return;
     const id = key(msg);
     if (msg.phase === "EXIT") {
+      const ended = this.active.get(id);
+      if (ended && ended.eventType !== "SIDE_BY_SIDE") {
+        // Briefly keep the same nearby car, with a fresh gap and no stale trend.
+        this.linger = { story: {...ended, director57: null}, until: now + 1500,
+          rank: this.race.class_position || this.race.position };
+      }
       this.active.delete(id);
       if (this.notice?.id === id) this.notice = null;
       return;
     }
     if (battles.has(msg.eventType)) {
+      this.linger = null;
       if (msg.phase !== "RESULT") this.active.set(id, msg);
       return;
     }
     const candidate = noticeFor(msg, this.config.copyCatalog || {});
     if (!candidate?.title) return;
+    if (candidate.position && candidate.position !== (this.race.class_position || this.race.position)) return;
     const prior = this.notice;
     if (prior && prior.until > now) {
       if (prior.rank > candidate.rank) return;
@@ -240,26 +259,36 @@ export class Broadcast {
     const player = [showRank ? rank : number, name.toUpperCase(), showRank ? number : (r.class_name || "")];
     const mode = r.session_type === "Warmup" ? "warmup" : (r.overlay_mode || "GENERIC").toLowerCase();
     const phase = copy["broadcast." + (finished ? "results" : mode)] || copy["broadcast.generic"];
-    const lap = racing && positive(r.lap)
-      ? r.lap + (positive(r.total_laps) && r.total_laps >= r.lap ? " / " + r.total_laps : "") : "";
+    const lapNumber = finished && positive(r.lap_completed) ? r.lap_completed : r.lap;
+    const lap = racing && positive(lapNumber)
+      ? lapNumber + (positive(r.total_laps) && r.total_laps >= lapNumber ? " / " + r.total_laps : "") : "";
+    if (this.linger && (now >= this.linger.until || this.linger.rank !== r[axis] ||
+        pit || finished || r.flag_yellow || r.mute_field)) this.linger = null;
     let title = "", context = "", ahead = null, behind = null;
     if (finished) title = copy["session.finish"];
     else if (pit) title = copy[r.player_in_pit_stall ? "pit.stopped" : "pit.lane"];
     else if (r.flag_yellow) title = copy["broadcast.caution"];
-    else if (racing && !r.mute_field && this.active.size) {
+    else if (racing && !r.mute_field && (this.active.size || this.linger)) {
       const stories = [...this.active.values()].sort((a,b) =>
         Number(b.eventType === "BATTLE_FOR_POSITION") - Number(a.eventType === "BATTLE_FOR_POSITION"));
-      const front = opponent(r, stories, "ahead", axis, copy);
-      const rear = opponent(r, stories, "behind", axis, copy);
+      const holding = !stories.length && this.linger;
+      if (holding) stories.push(holding.story);
+      const row = side => {
+        const car = opponent(r, stories, side, axis, copy);
+        return holding && car?.gap > 2.5 ? null : car;
+      };
+      const front = row("ahead");
+      const rear = row("behind");
       if (front?.active || rear?.active) {
         title = copy["broadcast.battle"] + " " + (front?.active ? front.row[0] : rank);
         ahead = front?.row || null;
         behind = rear?.row || null;
         context = battleContext(front, rear, copy);
-      }
+      } else this.linger = null;
     }
     if (!title && r.is_final_lap && racing) title = copy["session.final_lap"];
     if (this.notice && (this.notice.until <= now ||
+        (this.notice.position && this.notice.position !== r[axis]) ||
         (this.notice.rank < 5 && (ahead || behind || pit || r.flag_yellow)) ||
         (finished && this.notice.rank < 10))) this.notice = null;
     return { player, title, context, ahead, behind, lap, phase, notice: this.notice };

@@ -98,6 +98,10 @@ def update_battle(incumbent: Microplan, fresh: Microplan, *, phase: str) -> Micr
 def priority(plan: Microplan) -> int:
     if plan.beat_id == "FINISH":
         return 7
+    if plan.beat_id == "STREAM_START" or plan.beat_id.startswith("SESSION_INTRO_"):
+        return 5
+    if plan.beat_id == "LEADER_CHANGE":
+        return 4
     if plan.beat_id in {"SESSION_FLAG", "INCIDENT", "INCIDENT_AFTERMATH"}:
         return 6
     if plan.beat_id in POSITIONS:
@@ -151,6 +155,11 @@ class DirectorMemory:
         }:
             return True
         fields = dict(plan.input_fields)
+        if kind == "LEADER_CHANGE":
+            return any(
+                now - t < 15_000 and prev.beat_id == kind and prev.input_fields == plan.input_fields
+                for t, prev in self.recent
+            )
         if self.editorial and self.recent:
             quiet = now - self.recent[-1][0]
             if kind == "FIELD_FACT" and "current_position" in fields and quiet < 27_000:
@@ -175,6 +184,18 @@ class DirectorMemory:
             if kind == "FIELD_FACT" and "current_position" in fields:
                 if "current_position" not in old:
                     continue
+                if self.editorial and "last_scored_lap" in dict(plan.race_fields) and old != fields:
+                    return False
+                if self.editorial and any(
+                    key in dict(plan.race_fields)
+                    for key in ("front_gap_seconds", "rear_gap_seconds")
+                ):
+                    new, prior_gaps = dict(plan.race_fields), dict(previous.race_fields)
+                    if any(
+                        abs(float(new.get(key, 0)) - float(prior_gaps.get(key, 0))) >= 0.35
+                        for key in ("front_gap_seconds", "rear_gap_seconds")
+                    ):
+                        return False
                 if self.editorial and (context := comparison(plan)):
                     earlier = comparison(previous)
                     return bool(

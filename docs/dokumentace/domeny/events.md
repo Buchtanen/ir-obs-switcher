@@ -1,5 +1,9 @@
 # Events — branch delta (#272 **CLOSED**; #273 **CLOSED**; #274 closeout evidence; #275 CLOSED; #276 CLOSED; #277 **CLOSED** slice 7 inventory shadow; #284 **CLOSED** merged @ `77452a9`; **#362** live mixed-source admit)
 
+## Director 5.8
+
+Režie a V5 sdílejí průběžné pořadí podle ujetých kol a zlomku kola ve stavu Race / Racing. Při výpadku měření zůstávají nedostupným vozům jejich místa ve výsledcích. Změny pořadí během zastavení se zveřejní společně po ustálení. Čas kola čeká na aktualizaci časomíry. `INCIDENT_AFTERMATH` může obsahovat `incidentClass=track_limits` nebo `probable_impact`. Úplné zastavení za jízdy může spustit příběh i bez trestného bodu. [Provozní pravidla](../inflight/README.md#director-58).
+
 ## Director 5.6
 
 See the [in-flight implementation notes](../inflight/README.md#director-56) for the branch-specific changes to speech preparation and model wording.

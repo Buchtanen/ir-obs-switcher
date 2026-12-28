@@ -267,7 +267,11 @@ def _spoken_number(value: int) -> str:
 
 
 def plan_from_accepted(
-    accepted: FrozenAcceptedEvent, batch: FrozenAcceptedEventBatch, *, director_56: bool = False
+    accepted: FrozenAcceptedEvent,
+    batch: FrozenAcceptedEventBatch,
+    *,
+    director_56: bool = False,
+    director_58: bool = False,
 ) -> Microplan | None:
     """Project explicitly mapped source facts, never overlay copy or raw event JSON.
 
@@ -289,6 +293,9 @@ def plan_from_accepted(
         subject = subject or _name(hero.get("display_name"))
     if envelope.event_type == "SESSION_FLAG":
         subject = "Race control"
+    if director_58 and is_hero and subject is None:
+        # The local verifier still needs a stable binding when the roster is late.
+        subject = "Onboard"
     if subject is None:
         # Named subject is mandatory; never substitute a fixture or guess roster.
         return None
@@ -296,6 +303,11 @@ def plan_from_accepted(
     target = target or _name(envelope.metrics.get("targetName"))
     kind = envelope.event_type
     metrics = envelope.metrics
+    if director_58 and kind == "OVERTAKE":
+        # Use the observed rank change, without inferring the cause or claiming a pass.
+        target = None
+        kind = "POSITION_GAINED"
+        metrics = {**metrics, "direction": "gain"}
     if kind == "BATTLE_FOR_POSITION":
         return _three_car_plan(accepted, batch, subject) if director_56 else None
     claims: tuple[str, ...]

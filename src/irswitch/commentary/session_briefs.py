@@ -57,7 +57,7 @@ class SessionBriefsDetector:
     """Emit session intro / SoF / weather envelopes once per session key."""
 
     def __init__(self) -> None:
-        self._key: tuple[int, int] | None = None
+        self._key: tuple[tuple[int, int] | None, str] | None = None
         self._intro_done = False
         self._sof_done = False
         self._weather_done = False
@@ -116,7 +116,11 @@ class SessionBriefsDetector:
             self.reset()
             return None
 
-        key = self._resolve_key(state, data)
+        kind = _session_kind(state.session_type)
+        if kind is None:
+            return None
+        # A session can change before the new weekend YAML becomes available.
+        key = (self._resolve_key(state, data), kind)
         if key != self._key:
             self._key = key
             self._intro_done = False
@@ -125,9 +129,6 @@ class SessionBriefsDetector:
             self._sof_skipped = False
             self._cache.clear()
 
-        kind = _session_kind(state.session_type)
-        if kind is None:
-            return None
         if state.session_finished:
             return None
 

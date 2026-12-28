@@ -23,6 +23,7 @@ from irswitch.commentary.tts import build_tts_sink
 from irswitch.config import AppConfig
 from irswitch.contracts.command import NarrativeCommand
 from irswitch.events.async_fanout import AsyncEventFanout
+from irswitch.events.commentary_microplan import Microplan
 from irswitch.events.commentary_model import ModelClient, ModelSettings
 from irswitch.events.engine import EventEngine
 from irswitch.events.envelope import EventEnvelope, make_envelope
@@ -80,6 +81,7 @@ from irswitch.race.driver_facts import DriverFactLedger
 from irswitch.race.grid_story import QUALI_RECAP
 from irswitch.race.ministory import MiniStoryRegistry
 from irswitch.race.observer import RaceObserver
+from irswitch.race.openings import Openings
 from irswitch.race.pipeline import AcceptedRecord, RacePipeline, build_situation_payload
 from irswitch.race.run import RunClock
 from irswitch.race.timing import CrossingDetector, SegmentReferenceTracker, TimingStore
@@ -351,6 +353,8 @@ class RaceRuntime:
         if hasattr(sink, "on_spoken_text"):
             sink.on_spoken_text = _spoken
         self._stream_start_emitted = False
+        self._openings = Openings()
+        self._was_broadcasting = False
         self._commentary_available = True
         self.overlay_consumer = OverlayConsumer(
             self._overlay_subscription,
@@ -412,6 +416,11 @@ class RaceRuntime:
                 trace=self._record_trace,
             )
             self._commentary_model = model_client
+
+            def played(plan: Microplan) -> None:
+                model_client.note_spoken(plan)
+                self._openings.note_played(plan.correlation_id, time.monotonic())
+
             realization_effect = build_realization_effect(
                 self._speech_draft_cache,
                 prefer_authored=True,
@@ -465,7 +474,7 @@ class RaceRuntime:
                 realization_config_signature=lambda: model_client.settings().signature,
                 director_56_enabled=lambda: model_client.settings().director_56,
                 realization_wording_policy=lambda: model_client.settings().effective_wording_policy,
-                on_microplan_spoken=model_client.note_spoken,
+                on_microplan_spoken=played,
                 prepare_microplan=model_client.prepare,
                 on_silence_due=self._request_narrative_silence_fact,
                 on_trace=self._record_trace,
@@ -762,13 +771,16 @@ class RaceRuntime:
 
     def _maybe_emit_stream_start_if_live(self, now: float) -> None:
         """Speak STREAM_START when OBS is already live at connect (no rising edge)."""
-        if getattr(self, "_stream_start_emitted", False):
-            return
         try:
             from irswitch.server.metrics import get_metrics
 
             if get_metrics().stream_started_ts is None:
+                if getattr(self, "_was_broadcasting", False):
+                    self._stream_start_emitted = False
+                    self._openings.welcome_pending = False
+                    self._was_broadcasting = False
                 return
+            self._was_broadcasting = True
         except Exception:
             return
         self.notify_obs_stream_started(now)
@@ -778,6 +790,11 @@ class RaceRuntime:
         if getattr(self, "_stream_start_emitted", False):
             return
         overlay = self._overlay_settings()
+        model = getattr(self, "_commentary_model", None)
+        if model and model.settings().uses_58 and overlay.commentary.enabled:
+            self._openings.start_stream(now)
+            self._stream_start_emitted = True
+            return
         if not overlay.commentary.stream_start:
             return
         if not overlay.commentary.enabled:
@@ -990,6 +1007,27 @@ class RaceRuntime:
                 and 1 <= position <= 200
             ):
                 metrics: dict[str, Any] = {"fact": "position", "position": position}
+                if self._commentary_model and self._commentary_model.settings().uses_58:
+                    if (
+                        state.session_state != 4
+                        or state.on_pit_road
+                        or state.player_tow_time
+                        or state.flag_yellow
+                        or state.speed_mps is not None
+                        and state.speed_mps < 2.5
+                    ):
+                        return []
+                    for side, gap in (("front", state.gap_ahead), ("rear", state.gap_behind)):
+                        if gap is not None and 0 < gap < 90:
+                            metrics[side + "Gap"] = gap
+                    if (
+                        state.last_lap_time
+                        and state.current_lap_time
+                        and state.current_lap_time > 2.5
+                        and state.lap_completed
+                        and state.lap_completed > 0
+                    ):
+                        metrics["confirmedLapTime"] = state.last_lap_time
                 if isinstance(state.lap, int) and 1 <= state.lap <= 10000:
                     metrics["lap"] = state.lap
                 envelope = make_envelope(
@@ -1042,6 +1080,20 @@ class RaceRuntime:
             return []
         records: list[AcceptedRecord] = []
         brief = self._collect_session_brief(state, now)
+        if self._commentary_model and self._commentary_model.settings().uses_58:
+            intro = brief and brief.envelope.event_type.startswith("SESSION_INTRO_")
+            opening = self._openings.offer(
+                state, now, brief.envelope if brief and intro else None, self.weekend_track()
+            )
+            if opening:
+                return [
+                    AcceptedRecord(
+                        opening,
+                        "stream_start" if opening.event_type == "STREAM_START" else "session_brief",
+                    )
+                ]
+            if intro:
+                return records
         if brief is not None:
             records.append(brief)
             return records
@@ -1212,6 +1264,7 @@ class RaceRuntime:
             narrative_run_active=bool(self._overlay_settings().commentary.enabled),
             director_56=bool(model and model.director_56),
             director_story=bool(model and model.uses_story),
+            director_58=bool(model and model.uses_58),
         )
         if publication is not None and self._speech_draft_cache is not None:
             self._speech_draft_cache.observe_publication(publication)
@@ -1342,6 +1395,7 @@ class RaceRuntime:
             self._apply_sector_points(snap)
             try:
                 state = self.analyzer.analyze(snap)
+                snap = self.analyzer.live_snapshot or snap
             except Exception:
                 logger.warning("RaceContextAnalyzer failed", exc_info=True)
                 state = RaceState(connected=False)

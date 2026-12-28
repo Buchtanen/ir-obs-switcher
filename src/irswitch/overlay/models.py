@@ -147,6 +147,7 @@ class RaceState:
     pit_repair_left: float | None = None
     pit_opt_repair_left: float | None = None
     speed_mps: float | None = None
+    impact_speed_loss_mps: float | None = None
     session_flags: int | None = None
     session_flag_names: tuple[str, ...] = ()
     flag_checkered: bool = False

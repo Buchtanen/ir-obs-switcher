@@ -40,6 +40,8 @@ class IncidentAftermathFsm:
     _cycle: int = 0
     _correlation_id: str = ""
     _mode: str = "GENERIC"
+    _moving_in_race: bool = False
+    _impact: bool = False
     _pending: list[EventEnvelope] = field(default_factory=list)
 
     def reset(self) -> None:
@@ -56,6 +58,8 @@ class IncidentAftermathFsm:
         self._last_dist = None
         self._moving_since = None
         self._correlation_id = ""
+        self._moving_in_race = False
+        self._impact = False
         self._pending.clear()
 
     def take_pending(self) -> list[EventEnvelope]:
@@ -92,23 +96,40 @@ class IncidentAftermathFsm:
         self._mode = state.overlay_mode or "GENERIC"
         produced.extend(self._repair_update(state, now))
         incidents = state.incidents
-        if incidents is None:
-            self._phase = "idle"
-            self._last_incidents = None
-            self._moving_since = self._stopped_since = self._on_track_since = None
-            self._pending.extend(produced)
-            return produced
-
         prev = self._last_incidents
         self._last_incidents = incidents
         moving = self._update_motion(state, now)
-
-        if prev is None:
-            self._pending.extend(produced)
-            return produced
-
-        if incidents > prev and self._phase == "idle":
-            self._begin_classify(state, now, prev=prev, total=incidents)
+        racing = (
+            state.overlay_mode == "RACE"
+            and state.session_state == 4
+            and not state.mute_field
+            and not state.on_pit_road
+            and not is_towing(state.player_tow_time)
+            and state.player_track_surface in {ON_TRACK, OFF_TRACK}
+        )
+        if not racing:
+            self._moving_in_race = False
+        elif moving and (state.speed_mps or 0) >= 8:
+            self._moving_in_race = True
+        if incidents is not None and prev is not None and incidents > prev:
+            if self._phase == "idle":
+                self._begin_classify(state, now, prev=prev, total=incidents)
+            else:
+                # iRacing may promote an excursion to a larger incident a tick later.
+                self._incident_total = incidents
+                self._incident_delta += incidents - prev
+                if self._phase == "off_track" and state.impact_speed_loss_mps:
+                    self._phase = "classify"
+                    self._classify_deadline = now + _CLASSIFY_WINDOW_S
+        elif (
+            self._phase == "idle"
+            and self._moving_in_race
+            and self._stopped_since is not None
+            and now - self._stopped_since >= 1.0
+        ):
+            self._begin_classify(state, now, prev=incidents or 0, total=incidents or 0)
+        if self._phase == "classify" and self._incident_delta >= 2 and state.impact_speed_loss_mps:
+            self._impact = True
 
         if self._phase == "classify":
             produced.extend(self._tick_classify(state, now, moving=moving))
@@ -175,6 +196,7 @@ class IncidentAftermathFsm:
         self._correlation_id = f"aftermath:{sid}:{num}:{self._cycle}"
         self._incident_total = total
         self._incident_delta = max(0, total - prev)
+        self._impact = False
         self._phase = "classify"
         self._classify_deadline = now + _CLASSIFY_WINDOW_S
         self._moving_since = now if self._moving_since is not None else None
@@ -231,6 +253,11 @@ class IncidentAftermathFsm:
             "tow": bool(is_towing(state.player_tow_time)),
             "motionVerified": kind in {"stopped", "rolling"},
         }
+        if self._impact:
+            metrics["incidentClass"] = "probable_impact"
+            self._impact = False
+        elif self._incident_delta == 1 and kind in {"off_track", "rejoined"}:
+            metrics["incidentClass"] = "track_limits"
         env = make_envelope(
             event_type="INCIDENT_AFTERMATH",
             phase="RESULT",
@@ -243,6 +270,7 @@ class IncidentAftermathFsm:
         if kind in {"stopped", "off_track", "towing"}:
             self._phase = kind
             if kind == "stopped":
+                self._moving_in_race = False
                 self._moving_since = None
         else:
             self._phase = "idle"

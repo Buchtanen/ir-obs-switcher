@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from irswitch.iracing.drivers import driver_names_by_car_idx
+from irswitch.iracing.drivers import driver_classes_by_car_idx, driver_names_by_car_idx
 from irswitch.iracing.extractors import as_bool, as_int, extract_session_type
 from irswitch.iracing.sdk_units import (
     as_completed_lap_time,
@@ -167,6 +167,9 @@ def extract_telemetry(data: Mapping[str, object], timestamp: float) -> Telemetry
     frametime = (1000.0 / fps) if fps and fps > 0 else None
     player_idx = as_int(data.get("PlayerCarIdx"))
     lap_dist_pcts = _pct_tuple(data.get("CarIdxLapDistPct"))
+    classes = _int_tuple(data.get("CarIdxClass"))
+    if not any(c is not None for c in classes):
+        classes = driver_classes_by_car_idx(data.get("DriverInfo"), len(lap_dist_pcts)) or classes
     player_lap_dist = as_lap_dist_pct(data.get("LapDistPct"))
     if player_lap_dist is None and player_idx is not None and 0 <= player_idx < len(lap_dist_pcts):
         player_lap_dist = lap_dist_pcts[player_idx]
@@ -203,7 +206,7 @@ def extract_telemetry(data: Mapping[str, object], timestamp: float) -> Telemetry
         player_car_class=as_int(data.get("PlayerCarClass")),
         car_idx_lap_dist_pct=lap_dist_pcts,
         car_idx_lap_completed=_lap_count_tuple(data.get("CarIdxLapCompleted")),
-        car_idx_class=_int_tuple(data.get("CarIdxClass")),
+        car_idx_class=classes,
         car_idx_class_position=_position_tuple(data.get("CarIdxClassPosition")),
         car_idx_position=_position_tuple(data.get("CarIdxPosition")),
         car_idx_on_pit_road=_bool_tuple(data.get("CarIdxOnPitRoad")),

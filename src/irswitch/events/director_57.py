@@ -52,6 +52,7 @@ class RaceHistory:
     identity: tuple[str, int, str, int | None] | None = None
     first: int | None = None
     best: int | None = None
+    lowest: int | None = None
     green: int | None = None
     previous_lap: tuple[int, float] | None = None
     stopped: bool = False
@@ -124,7 +125,7 @@ class RaceHistory:
             self.in_class = None
             self.position_check = None
             self.pit_watch = None
-            self.first = self.green = self.best = None
+            self.first = self.green = self.best = self.lowest = None
             self.best_time = None
             self.previous_lap = None
             self.stopped = self.returned = False
@@ -165,7 +166,7 @@ class RaceHistory:
                     return ()
                 in_class = class_place is not None
                 if self.in_class is not None and self.in_class != in_class:
-                    self.first = self.green = self.best = None
+                    self.first = self.green = self.best = self.lowest = None
                     self.position_check = None
                     old = None
                 self.in_class = in_class
@@ -176,6 +177,8 @@ class RaceHistory:
                 initial = self.first or self.green or old
                 self.first = initial or pos
                 self.best = min(self.best or self.first, old or pos, pos)
+                if self.returned or self.stopped:
+                    self.lowest = max(self.lowest or pos, old or pos, pos)
                 if initial:
                     info.update(
                         net_places=self.first - pos,
@@ -184,6 +187,8 @@ class RaceHistory:
                     )
                 if self.returned:
                     info["recovery"] = "resumed_after_stop"
+                    if kind == "FINISH" and self.lowest is not None and self.lowest > pos:
+                        info["lowest_observed_position"] = self.lowest
                 if kind == "FINISH" and self.best_time:
                     info["best_observed_lap"] = round(self.best_time, 3)
                 if kind == "FIELD_FACT":
@@ -219,9 +224,12 @@ class RaceHistory:
             self.position_check = None
             if m.get("kind") == "stopped":
                 self.stopped = True
+                self.returned = False
+                self.lowest = None
         if kind == "BACK_UNDER_WAY" and self.stopped:
             self.stopped = False
             self.returned = True
+            self.lowest = max(self.lowest or 0, _place(m.get("position")) or 0) or None
             info["recovery"] = "after_stop"
         if kind in FRONT | {"HUNTED"}:
             side = "ahead" if kind in FRONT else "behind"

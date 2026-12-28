@@ -26,6 +26,7 @@ from irswitch.contracts.context import ContextBatchPart
 from irswitch.contracts.runtime_catalog import load_runtime_catalog as load_narrative_catalog
 from irswitch.events.commentary_microplan import Microplan, digest
 from irswitch.events.detector_bank import DetectorBank
+from irswitch.events.director_58 import allows_long, fallback_58
 from irswitch.events.director_analysis import allows_two
 from irswitch.events.director_memory import (
     BATTLES,
@@ -389,6 +390,8 @@ class NarrativeRuntime:
         self._speech_accepted_at_mono_ms: int | None = None
         self._speech_last_terminal: dict[str, object] | None = None
         self._silence_generation = 0
+        self._lane_was_audible = False
+        self._audience_waiting = False
         self._validity_generation = 0
         self._realization: dict[str, Any] | None = None
         self._utterance: dict[str, Any] | None = None
@@ -1620,6 +1623,8 @@ class NarrativeRuntime:
         return transition_effects
 
     def _bump_deadline_generations(self, effects: list[str]) -> None:
+        self._audience_waiting = False
+        self._lane_was_audible = False
         self._silence_generation += 1
         self._validity_generation += 1
         effects.append("effect:cancel_silence_deadline")
@@ -1848,6 +1853,10 @@ class NarrativeRuntime:
         return False
 
     def _note_director_failure(self, effects: list[str]) -> None:
+        if self._audience_waiting and self._lane == "idle" and self._narrative_run_active:
+            self._audience_waiting = False
+            effects.append("effect:request_silence_fact")
+            self._rearm_silence_deadline(effects)
         if self._story_director is None or self._director_selected_beat_id is None:
             return
         revision = int(self._director_selected_episode_revision or 0)
@@ -1961,6 +1970,13 @@ class NarrativeRuntime:
         if self._realization_wording_policy is not None:
             # Application-owned policy frozen before IO, never from model output.
             self._realization["wordingPolicy"] = self._realization_wording_policy()
+            if (
+                self._realization["wordingPolicy"] == "director_story_58"
+                and self._selected_microplan
+            ):
+                backup = fallback_58(self._selected_microplan)
+                self._realization["verifyAllowedSentences"] = [backup]
+                self._realization["verifyRequiredClaimSurface"] = backup.rstrip(".")
         self._utterance = None
         if self._freshness_gate is not None:
             self._commit_token = self._default_commit_token()
@@ -2029,7 +2045,7 @@ class NarrativeRuntime:
             self._memory.signature = signature
         self._memory.editorial = bool(
             self._realization_wording_policy
-            and self._realization_wording_policy() == "director_story_57"
+            and self._realization_wording_policy() in {"director_story_57", "director_story_58"}
         )
         return self._narrative_run_active and self._runtime in {"ready", "degraded"}
 
@@ -2122,10 +2138,10 @@ class NarrativeRuntime:
             self._memory.publication = None
             if self._lane in {"committed", "speaking", "stopping"}:
                 if self._speech_source_kind == "narrative" and self._lane != "stopping":
-                    if (
-                        self._realization_wording_policy
-                        and self._realization_wording_policy() == "director_story_57"
-                    ):
+                    if self._realization_wording_policy and self._realization_wording_policy() in {
+                        "director_story_57",
+                        "director_story_58",
+                    }:
                         if (
                             self._memory.upcoming(
                                 self._current_microplans, int(time.monotonic() * 1000)
@@ -2319,6 +2335,8 @@ class NarrativeRuntime:
                 and self._narrative_run_active
             ):
                 effects.append("effect:request_silence_fact")
+            elif self._lane in {"building", "committed"} and self._memory.editorial:
+                self._audience_waiting = True
             self._rearm_silence_deadline(effects)
             return "handled", effects
         if self._lane == "idle" and self._runtime in {"ready", "degraded"}:
@@ -2503,14 +2521,19 @@ class NarrativeRuntime:
                 isinstance(self._realization, dict)
                 and isinstance(self._realization.get("microplan"), dict)
                 and self._realization.get("wordingPolicy")
-                in {"experimental_free", "director_story", "director_story_57"}
+                in {"experimental_free", "director_story", "director_story_57", "director_story_58"}
                 and command.payload.get("backend") == "qwen_compiled"
             ),
             director_recap=(
                 isinstance(self._realization, dict)
-                and self._realization.get("wordingPolicy") == "director_story_57"
+                and self._realization.get("wordingPolicy")
+                in {"director_story_57", "director_story_58"}
                 and isinstance(self._realization.get("microplan"), dict)
-                and allows_two(Microplan.from_dict(self._realization["microplan"]))
+                and (
+                    allows_two(Microplan.from_dict(self._realization["microplan"]))
+                    or self._realization.get("wordingPolicy") == "director_story_58"
+                    and allows_long(Microplan.from_dict(self._realization["microplan"]))
+                )
             ),
             now_ms=int(command.enqueued_mono_ms),
             deadline_mono_ms=int(command.enqueued_mono_ms) + 60_000,
@@ -2641,7 +2664,7 @@ class NarrativeRuntime:
         beat_id = self._realization.get("beatId")
         if "microplan" in self._realization:
             self._utterance["microplan"] = self._realization["microplan"]
-            if self._realization.get("wordingPolicy") == "director_story_57":
+            if self._realization.get("wordingPolicy") in {"director_story_57", "director_story_58"}:
                 self._utterance["director57"] = True
             self._utterance["configSignature"] = self._realization.get("configSignature")
         opportunity_id = self._opportunity_id
@@ -2729,6 +2752,8 @@ class NarrativeRuntime:
                 "effect:cancel_speech_deadline",
                 "effect:arm_speech_deadline",
             ]
+            self._lane_was_audible = True
+            self._audience_waiting = False
             self._pause_silence_deadline(effects)
             if self._speech_source_kind == "manual":
                 effects.append("manual_playback_accepted")
@@ -2796,7 +2821,15 @@ class NarrativeRuntime:
         self._plans_in_cycle = 0
         effects.append("effect:cancel_speech_deadline")
         self._speech_deadline_stage = None
-        self._rearm_silence_deadline(effects)
+        # A failed synthesis has not interrupted audience silence. Only playback
+        # acceptance pauses that clock. Leave an existing deadline untouched.
+        if self._lane_was_audible or not self._memory.editorial:
+            self._rearm_silence_deadline(effects)
+        elif self._audience_waiting:
+            self._audience_waiting = False
+            effects.append("effect:request_silence_fact")
+            self._rearm_silence_deadline(effects)
+        self._lane_was_audible = False
         may_reenter_director = (
             director_policy == "replan_if_enabled"
             and source_kind == "narrative"

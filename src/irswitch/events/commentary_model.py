@@ -19,6 +19,7 @@ import aiohttp
 
 from irswitch.events.commentary_grounding import free_grounding_reasons
 from irswitch.events.commentary_microplan import M2_SYSTEM, Microplan, digest
+from irswitch.events.director_58 import allows_long, brief_58, check_58, fallback_58, system_58
 from irswitch.events.director_analysis import allows_two, comparison
 from irswitch.events.director_brief import SYSTEM, build_brief
 from irswitch.events.director_delivery import brief_57, check_57, system_57
@@ -61,11 +62,19 @@ class ModelSettings:
 
     @property
     def uses_story(self) -> bool:
-        return self.effective_wording_policy in {"director_story", "director_story_57"}
+        return self.effective_wording_policy in {
+            "director_story",
+            "director_story_57",
+            "director_story_58",
+        }
 
     @property
     def uses_57(self) -> bool:
-        return self.effective_wording_policy == "director_story_57"
+        return self.effective_wording_policy in {"director_story_57", "director_story_58"}
+
+    @property
+    def uses_58(self) -> bool:
+        return self.effective_wording_policy == "director_story_58"
 
     @property
     def effective_wording_policy(self) -> str:
@@ -73,7 +82,7 @@ class ModelSettings:
             self.enabled
             and self.provider == "remote"
             and self.director_56
-            and self.wording_policy in {"director_story", "director_story_57"}
+            and self.wording_policy in {"director_story", "director_story_57", "director_story_58"}
         ):
             return self.wording_policy
         if (
@@ -129,6 +138,16 @@ class ModelClient:
                 pass  # A diagnostic callback cannot change speech decisions.
 
     def _speech_key(self, plan: Microplan) -> str:
+        if plan.beat_id == "FIELD_FACT" and self._settings().uses_58:
+            return digest(
+                (
+                    plan.session_id,
+                    plan.actors,
+                    plan.story_fields,
+                    plan.input_fields,
+                    plan.race_fields,
+                )
+            )
         if plan.beat_id == "FIELD_FACT" and plan.race_fields and self._settings().uses_57:
             insight = comparison(plan)
             if insight:
@@ -199,15 +218,19 @@ class ModelClient:
             "mode": cfg.mode,
             "model": cfg.model,
             "profile": (
-                "Director/5.7"
-                if cfg.uses_57
+                "Director/5.8"
+                if cfg.uses_58
                 else (
-                    "Director/5.6/story"
-                    if cfg.uses_story
+                    "Director/5.7"
+                    if cfg.uses_57
                     else (
-                        "Director/5.6"
-                        if cfg.uses_brief
-                        else "M2/1" if cfg.provider == "remote" else "tight/1"
+                        "Director/5.6/story"
+                        if cfg.uses_story
+                        else (
+                            "Director/5.6"
+                            if cfg.uses_brief
+                            else "M2/1" if cfg.provider == "remote" else "tight/1"
+                        )
                     )
                 )
             ),
@@ -281,7 +304,16 @@ class ModelClient:
             )
         return plan
 
+    def editorial_silence(self, plan: Microplan, cfg: ModelSettings) -> str | None:
+        """Check evidence before any shadow, busy, timeout or fallback decision."""
+        if not cfg.uses_58:
+            return None
+        reason = self._story(self._request_plan(plan), cfg).get("silence")
+        return str(reason) if reason else None
+
     def _story(self, plan: Microplan, cfg: ModelSettings | None = None) -> dict[str, Any]:
+        if (cfg or self._settings()).uses_58:
+            return brief_58(plan, tuple(self._played_context), round(self._clock() * 1000))
         if (cfg or self._settings()).uses_57:
             return brief_57(plan, tuple(self._played_context), round(self._clock() * 1000))
         return story_packet(plan, tuple(self._played_context), round(self._clock() * 1000))
@@ -294,7 +326,14 @@ class ModelClient:
             packet = story if story is not None else self._story(plan, cfg)
             if cfg.uses_57 and "comparison" not in packet and plan.beat_id != "FINISH":
                 story_budget = 256
-            system = system_57(packet) if cfg.uses_57 else STORY_SYSTEM
+            system = (
+                system_58(packet)
+                if cfg.uses_58
+                else system_57(packet) if cfg.uses_57 else STORY_SYSTEM
+            )
+            # Duration is an editorial target. A model can misread it as session length.
+            if cfg.uses_58:
+                packet = {k: v for k, v in packet.items() if k != "target_seconds"}
             user = json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         elif cfg.uses_brief:
             system = SYSTEM
@@ -424,7 +463,11 @@ class ModelClient:
                 if candidates[0]["style_id"] != "natural":
                     raise ModelFailure("response_shape")
                 content = candidates[0]["text"]
-            limit = 320 if cfg.uses_57 and allows_two(plan) else 200
+            limit = (
+                320
+                if cfg.uses_57 and (allows_two(plan) or cfg.uses_58 and allows_long(plan))
+                else 200
+            )
             if not isinstance(content, str) or not content.strip() or len(content) > limit:
                 raise ModelFailure("response_shape")
             return " ".join(content.split())
@@ -521,7 +564,7 @@ class ModelClient:
             "bundleHash": plan.digest,
             "configHash": cfg.signature,
             "facts": [{"id": key, "text": text} for key, text in plan.facts],
-            "fallbackText": plan.allowed[0],
+            "fallbackText": fallback_58(plan) if cfg.uses_58 else plan.allowed[0],
             "generation": self._generation,
             "mode": cfg.mode,
             "model": cfg.model,
@@ -587,17 +630,24 @@ class ModelClient:
             row["modelReported"] = str(response.get("model", ""))[:128]
             row["strictWouldAccept"] = plan.accepts(text)
             if cfg.effective_wording_policy != "strict":
-                shape_reasons = free_wording_reasons(text, recap=cfg.uses_57 and allows_two(plan))
+                shape_reasons = free_wording_reasons(
+                    text,
+                    recap=cfg.uses_57 and (allows_two(plan) or cfg.uses_58 and allows_long(plan)),
+                )
                 if shape_reasons:
                     row["shapeReasons"] = shape_reasons
                     raise ModelFailure("speech_shape_rejected")
                 grounding_reasons = (
-                    check_57(text, request_plan, story)
-                    if cfg.uses_57 and story is not None
+                    check_58(text, request_plan, story)
+                    if cfg.uses_58 and story is not None
                     else (
-                        story_reasons(text, request_plan, current=story["now"])
-                        if story is not None
-                        else free_grounding_reasons(text, request_plan)
+                        check_57(text, request_plan, story)
+                        if cfg.uses_57 and story is not None
+                        else (
+                            story_reasons(text, request_plan, current=story["now"])
+                            if story is not None
+                            else free_grounding_reasons(text, request_plan)
+                        )
                     )
                 )
                 if brief and not brief.accepts(text):
@@ -611,15 +661,19 @@ class ModelClient:
             row.update(
                 accepted=True,
                 reason=(
-                    "accepted_director_story_57"
-                    if cfg.uses_57
+                    "accepted_director_story_58"
+                    if cfg.uses_58
                     else (
-                        "accepted_director_story"
-                        if cfg.uses_story
+                        "accepted_director_story_57"
+                        if cfg.uses_57
                         else (
-                            "accepted_experimental_free"
-                            if cfg.effective_wording_policy == "experimental_free"
-                            else "accepted"
+                            "accepted_director_story"
+                            if cfg.uses_story
+                            else (
+                                "accepted_experimental_free"
+                                if cfg.effective_wording_policy == "experimental_free"
+                                else "accepted"
+                            )
                         )
                     )
                 ),
