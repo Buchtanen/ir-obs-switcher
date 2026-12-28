@@ -52,7 +52,7 @@ Během závodu ve stavu `SessionState=4` řadíme vozy podle `CarIdxLapCompleted
 
 Ověřený výjezd mimo trať za jeden bod řešíme stručně. Při přírůstku alespoň dvou bodů a poklesu rychlosti alespoň 9 m/s během nejvýše 0,45 s při zpomalení nejméně 24 m/s² připouštíme možný kontakt. Prahy jsou pracovní a vyžadují další ověření. Bez důkazů se nehlásí příčina ani viník. Po zastavení čeká hlášení ztráty pozic na ustálení nejméně 6,5 s. Čas kola se při nesouladu s časomírou nevysílá.
 
-Pro zobrazení jednobodových výjezdů ve V5 použij `[events] incident_min_delta = 1` a `[race_observer] incident_classify = true`. V5 zobrazuje kartu pod horní lištou vlevo. Po ukončení souboje může stejný blízký vůz zůstat ještě 1,5 s se současným odstupem. Změna soupeře, pořadí nebo ztráta dat kartu ruší. V cíli se počítají dokončená kola. Při testu v OBS ověř souběh s HF8 a porovnej potvrzení přehrání s tím, co je skutečně slyšet.
+Pro zobrazení jednobodových výjezdů ve V5 použij `[events] incident_min_delta = 1` a `[race_observer] incident_classify = true`. V5 zobrazuje kartu událostí vpravo dole nad technickými údaji. Ve scéně VR umísti obrázek HF8 nad kartu. Po ukončení souboje může stejný blízký vůz zůstat ještě 1,5 s se současným odstupem. Změna soupeře, pořadí nebo ztráta dat kartu ruší. V cíli se počítají dokončená kola. Při testu v OBS ověř souběh s HF8 a porovnej potvrzení přehrání s tím, co je skutečně slyšet.
 
 ### Director 5.7
 
@@ -116,7 +116,7 @@ backend = supertonic
 
 Pro zkoušku bez iRacingu používá `--mock` v umělé telemetrii fiktivního jezdce jménem Morgan. Skutečný seznam jezdců se do ní nepřenáší. Použij [samostatný testovací profil](../../../README.md#race-overlay-obs-browser-source). Podle nastavení může služba i při `--mock` volat LLM, přehrát hlas přes TTS a ovládat OBS.
 
-1. Po změně INI načti konfiguraci přes `POST /config/reload`. Ve scéně VR ponech OBS Browser Source na `http://127.0.0.1:17321/overlay` s rozlišením 1920×1080 a použij **Refresh cache of current page**. Přípona `?v=1.2.22` v adresách JS a CSS slouží jen k obnově mezipaměti.
+1. Po změně INI načti konfiguraci přes `POST /config/reload`. Ve scéně VR ponech OBS Browser Source na `http://127.0.0.1:17321/overlay` s rozlišením 1920×1080 a použij **Refresh cache of current page**. Přípona `?v=1.2.25` v adresách JS a CSS slouží jen k obnově mezipaměti.
 2. Ve vlastnostech zdroje zkontroluj vlastní CSS. Staré pravidlo `body > :not(#sysinfo-widget)` s `display: none` skryje celý panel `#broadcast`. Průhledné pozadí může zůstat. Aktivuj scénu VR s dostupnou telemetrií a zkontroluj přímo v náhledu OBS červenou hlavičku s třídou, tratí, fází a kolem. Při souboji ověř společnou tabulku s pozicemi a odstupy. Grafika čerpá z `/ws/overlay` včetně `STATE_SNAPSHOT` a funguje i bez LLM.
 3. V [diagnostice komentáře](../../../API.md#get-apicommentaryruntime) zkontroluj stav konfigurace a hlasu. V krátké nahrávce ověř, že je současně vidět grafika a slyšet Supertonic. Samotné přijetí věty k přehrání slyšitelnost nepotvrzuje.
 

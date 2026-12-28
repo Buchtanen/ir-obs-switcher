@@ -1,5 +1,5 @@
-import { openOverlaySocket } from "./overlay-socket.js?v=1.2.24";
-import { Broadcast, sysinfoMode } from "./broadcast-model.js?v=1.2.24";
+import { openOverlaySocket } from "./overlay-socket.js?v=1.2.25";
+import { Broadcast, sysinfoMode } from "./broadcast-model.js?v=1.2.25";
 
 const params = new URLSearchParams(location.search);
 const onlyTech = params.get("view") === "sysinfo";

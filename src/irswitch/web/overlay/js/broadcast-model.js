@@ -1,5 +1,5 @@
 /** Broadcast V5. Consume the overlay stream only. No speech or model dependency. */
-import { fmtDelta, fmtGap, fmtLapTime } from "./timing-format.js?v=1.2.24";
+import { fmtDelta, fmtGap, fmtLapTime } from "./timing-format.js?v=1.2.25";
 
 const battles = new Set([
   "HUNTING", "HUNTED", "APPROACH", "ATTACK_RANGE", "SIDE_BY_SIDE",
