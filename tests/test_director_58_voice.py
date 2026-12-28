@@ -275,6 +275,39 @@ def test_car_relative_language_preserves_directions():
     assert check_58(valid.replace("0.51", "0.88"), p, packet)
 
 
+def test_current_lap_can_locate_a_gap_comparison_only_when_supplied():
+    p = project(race(1, "FIELD_FACT", position=5, lap=12, frontGap=1.4, rearGap=2.14))
+    packet = brief_58(p, (), 0)
+    line = (
+        "The car is running P5 on lap 12, with 1.4 seconds ahead and 2.14 seconds behind. "
+        "The smaller gap ahead leaves less room in front."
+    )
+    assert not check_58(line, p, packet)
+    assert check_58(line.replace("lap 12", "lap 13"), p, packet)
+    assert check_58(line.replace("lap 12", "lap 120"), p, packet)
+    assert check_58(line.replace("lap 12", "lap 12 earlier"), p, packet)
+
+
+@pytest.mark.asyncio
+async def test_remote_startup_retries_only_one_transient_timeout(monkeypatch):
+    client, _, _, _ = live(monkeypatch, None)
+    cfg = replace(client.settings(), warmup=True)
+    monkeypatch.setattr(client, "_settings", lambda: cfg)
+    calls = []
+
+    async def post(body, headers, timeout):
+        calls.append(timeout)
+        if len(calls) == 1:
+            raise TimeoutError
+        return {"choices": [{"finish_reason": "stop", "message": {"content": "OK"}}]}
+
+    monkeypatch.setattr(client, "_post", post)
+    client.start()
+    await client._shadow
+    assert client.status()["preflight"] == "ready" and calls == [cfg.timeout_s] * 2
+    await client.close()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["INCIDENT", "FIELD_FACT"])
 @pytest.mark.parametrize("condition", ["shadow", "busy"])

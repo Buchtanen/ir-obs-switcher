@@ -16,6 +16,8 @@ The optional `director_story_57` policy uses the same prerequisites. It adds a t
 
 **Wording-policy extension:** `feat/remote-free-wording` added the remote-only `experimental_free` option. The 29 September stream used this option and a three-second timeout. Missing `wording_policy` remains `strict`.
 
+During 5.8 startup a timeout on the optional readiness probe permits one retry with unchanged settings and the same per-request timeout. Live speech keeps its existing deadline. A response must still contain exactly `OK` to confirm readiness.
+
 ## Runtime boundary
 
 `narrative_shadow_adapter.py` projects an accepted event and its coherent context into an immutable `Microplan` (`commentary_microplan.py`). The selected plan carries event/session identity, revision, actors, input facts, a digest and expiry. The event's original monotonic timestamp sets a five-second TTL; arrival time does not renew it. Missing or unsupported input produces silence.

@@ -733,8 +733,20 @@ class ModelClient:
                     "max_tokens": 128 if cfg.provider == "remote" else 16,
                     "reasoning_effort": "none",
                 }
-                async with asyncio.timeout(cfg.timeout_s):
-                    response = await self._post(body, headers, cfg.timeout_s)
+                try:
+                    async with asyncio.timeout(cfg.timeout_s):
+                        response = await self._post(body, headers, cfg.timeout_s)
+                except TimeoutError:
+                    # A cold start can overlap local TTS initialization. Retry only
+                    # the readiness probe, never the live call or a changed endpoint.
+                    if (
+                        not cfg.uses_58
+                        or self._closed
+                        or cfg.signature != self._settings().signature
+                    ):
+                        raise
+                    async with asyncio.timeout(cfg.timeout_s):
+                        response = await self._post(body, headers, cfg.timeout_s)
                 choice = response["choices"][0]
                 ok = (
                     choice["finish_reason"] == "stop"

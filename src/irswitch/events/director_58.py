@@ -576,6 +576,9 @@ def _check_pressure(text: str, plan: Microplan, packet: dict[str, Any]) -> list[
             re.I,
         ):
             return ["gap_comparison"]
+    if plan.beat_id == "FIELD_FACT" and (lap := facts.get("lap_number")):
+        # A current lap is a locator, not evidence of a change in pace.
+        line = re.sub(rf"\bon lap {re.escape(str(lap))}\b", "", line, count=1, flags=re.I)
     if "last_scored_lap" in facts:
         line = re.sub(
             r"(?:the )?last (?:scored |completed )?lap (?:was |is |in |came in at )?(?:a )?"
