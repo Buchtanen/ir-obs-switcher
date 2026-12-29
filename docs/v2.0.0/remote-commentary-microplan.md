@@ -4,6 +4,18 @@ For the optional Director 5.6 path see [branch behavior and verification](../dok
 
 With `director_56 = true` and an enabled remote model, `wording_policy = director_story` selects a separate protocol. The Director sends a JSON object with the beat, editorial angle, role bindings, current facts, related prior observations, delivery guidance and an optionality flag. The model returns one English sentence or `SKIP`. Names are data. The request excludes sentence choices, prior speech text, raw telemetry and fallback copy. The local authored fallback remains available on failure for the same valid plan. `SKIP` stays silent in live mode. The model has 512 tokens, at most 24 spoken words and 200 characters. The existing timeout and per-event deadline both apply. Verify content with shadow trials before allowing generated speech on air.
 
+## Director 5.9
+
+With commentary enabled, select `director_story_59` under `[commentary.llm]` with `enabled=true`, `provider=remote` and `director_56=true`. Inspect `Director/5.9` in shadow before using live model speech. The local fallback can still play in shadow.
+
+The Director collects observations independently of playback. It scopes them to the session, run, phase and featured racer. Net progress starts at the first observed rank. It cannot establish the starting grid or count passes. The brief can connect the opening lap, successive lap times and up to three pursuits followed by position gains. A named rival's gap trend requires matching identity and side. An opponent moving from ahead to behind can become a separate story. Anonymous gaps at the same rank describe the space around the featured car even if the opponents changed.
+
+A chapter supplies `evidence`, `delivery`, `aim_words` and `max_words` to the model. The duration target stays in diagnostics. Timing calls describe past observations. A compatible update or the end of a duel can leave that observation valid. A correction, a change of position or a different opponent can invalidate an unsounded call. The original expiry still applies. Only a race `FINISH` gets 12 seconds from observation to start audio.
+
+When supported, an opening lap recap aims for 20–35 seconds, a pace analysis for 15–25 seconds and a race conclusion for 30–45 seconds. These are editorial targets. A sparse finish may be brief. Only 5.9 allows up to seven sentences, 124 words and 900 characters in total. Individual sentence checks still apply. Supertonic starts with the first sentence and then handles up to two sentences at a time. Check the actual recording for the end of the recap. Model acceptance and playback acceptance alone cannot establish that the audience heard it.
+
+## Earlier Director profiles
+
 The opt-in `director_story_58` policy requires the enabled remote model and `director_56=true`. The Director supplies roles for rivals, an observation and relevant history. The model writes its own line. The audience sees the on-board car, so its driver stays unnamed in the prompt, checks and spoken fallback. With current evidence, a two-sentence comparison can describe the pressure on both sides or the recovery after a stop. Controls check role, number and direction, with partial coverage of free language. Duration targets stay in diagnostics.
 
 OBS welcome and session introductions have independent identities. An unheard opening can retry up to three total attempts, nine seconds apart. Playback acceptance releases the next pending opening after 13 seconds. An explicit model skip on a mandatory opening uses the local introduction if still current. Silence is measured from audible speech. A failed synthesis cannot consume another full interval. Absence of new facts can still result in silence.

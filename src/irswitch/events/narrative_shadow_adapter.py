@@ -41,6 +41,7 @@ def adapt_batch_for_shadow(
     director_56: bool = False,
     director_story: bool = False,
     director_58: bool = False,
+    director_59: bool = False,
 ) -> AdaptedPublication | None:
     """Adapt commentary-audience accepted events into one shadow publication.
 
@@ -84,6 +85,17 @@ def adapt_batch_for_shadow(
                 from irswitch.events.director_58 import project_58
 
                 microplan = project_58(accepted, batch, envelope, microplan)
+                if (
+                    director_59
+                    and microplan
+                    and envelope.event_type == "OVERTAKE"
+                    and envelope.target
+                ):
+                    from irswitch.events.director_arc import with_opponent
+
+                    microplan = with_opponent(
+                        microplan, envelope.target.car_id, envelope.target.display_name
+                    )
             payload = {
                 "sourceIdentity": {
                     "mode": envelope.mode,

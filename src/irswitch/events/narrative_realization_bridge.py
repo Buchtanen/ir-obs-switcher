@@ -757,7 +757,11 @@ async def _realize_microplan(token: dict[str, Any], client: ModelClient) -> Narr
             token, now, failure_reason="realization_invalid_response", model_skip=True
         )
 
-    text = fallback_58(plan) if cfg.uses_58 else plan.allowed[0]
+    from irswitch.events.director_59 import fallback_59
+
+    text = (
+        fallback_59(plan) if cfg.uses_59 else fallback_58(plan) if cfg.uses_58 else plan.allowed[0]
+    )
     backend = "authored"
     started = now
     if cfg.enabled:
@@ -765,7 +769,15 @@ async def _realize_microplan(token: dict[str, Any], client: ModelClient) -> Narr
             client.submit_shadow(plan)
         else:
             candidate = await client.realize(plan)
-            if cfg.uses_58 and plan.beat_id in OPENINGS and isinstance(candidate, ModelSkip):
+            if (
+                cfg.uses_58
+                and (
+                    plan.beat_id in OPENINGS
+                    or cfg.uses_59
+                    and plan.beat_id in {"FINISH", "POSITION_GAINED", "POSITION_LOST"}
+                )
+                and isinstance(candidate, ModelSkip)
+            ):
                 candidate = None
             if isinstance(candidate, ModelSkip):
                 return _failed_realization_command(

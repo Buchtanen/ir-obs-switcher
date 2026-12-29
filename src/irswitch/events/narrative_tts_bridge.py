@@ -24,6 +24,7 @@ from irswitch.commentary.tts import CommentaryUtterance, ProcessTtsSink, detect_
 from irswitch.contracts.command import NarrativeCommand
 from irswitch.events.commentary_microplan import PLAN_TTL_MS, Microplan
 from irswitch.events.director_analysis import allows_two
+from irswitch.events.director_arc import FINISH_EXTRA_MS
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +66,20 @@ def _bridge_utterance(text: str, token: dict[str, Any], *, locale: str) -> Comme
         node=_BRIDGE_NODE,
         priority=0,
         start_by_ms=plan.get("expires_ms") if plan else None,
-        source_ms=plan["expires_ms"] - PLAN_TTL_MS if plan else None,
+        source_ms=(
+            plan["expires_ms"]
+            - PLAN_TTL_MS
+            - (
+                FINISH_EXTRA_MS
+                if token.get("director59")
+                and plan["beat_id"] == "FINISH"
+                and dict(plan.get("story_fields", ())).get("session") == "RACE"
+                else 0
+            )
+            if plan
+            else None
+        ),
+        narrative=bool(token.get("director59")),
         source_event=plan.get("event_id") if plan else None,
         obsolete=token.get("obsolete") if plan else None,
         recap=bool(plan and ". " in text and allows_two(Microplan.from_dict(plan))),
@@ -156,6 +170,7 @@ def build_tts_effect(
     async def tts_effect(token: dict[str, Any]) -> AsyncIterator[NarrativeCommand]:
         mono_ms = int(time.monotonic() * 1000)
         text = str(token.get("text") or "").strip()
+        playback_timeout = max(idle_timeout_s, 65.0) if token.get("director59") else idle_timeout_s
         if not text:
             yield _tts_callback(
                 "PLAYBACK_ACCEPTED",
@@ -214,7 +229,7 @@ def build_tts_effect(
             if sink is not None:
                 wait_idle = getattr(sink, "wait_idle", None)
                 if callable(wait_idle):
-                    idle_ok = await asyncio.to_thread(wait_idle, idle_timeout_s)
+                    idle_ok = await asyncio.to_thread(wait_idle, playback_timeout)
                     if not idle_ok:
                         yield _tts_callback(
                             "SPEECH_FAILED",

@@ -10,6 +10,7 @@ from irswitch.contracts.context import ContextBatchPart
 from irswitch.events.commentary_microplan import Microplan
 from irswitch.events.director_57 import same_subject
 from irswitch.events.director_analysis import comparison
+from irswitch.events.director_arc import PACE, TIMING, RaceArc, hold_for_story
 from irswitch.events.story_director import DirectorCandidate
 
 POSITIONS = {"POSITION_GAINED", "POSITION_LOST"}
@@ -136,6 +137,7 @@ class DirectorMemory:
     recent: deque[tuple[int, Microplan]] = field(default_factory=lambda: deque(maxlen=32))
     finished_session: str | None = None
     editorial: bool = False
+    arc: RaceArc | None = None
 
     def played(self, plan: Microplan, now: int) -> None:
         """Only playback acceptance advances the editorial history."""
@@ -148,6 +150,21 @@ class DirectorMemory:
     def repeats(self, plan: Microplan, now: int) -> bool:
         """Detector re-entry alone does not make the same observation news."""
         kind = plan.beat_id
+        if self.arc:
+            # Raw counts and unqualified motion are not a story. They must not
+            # preempt a rank result while the remote model is writing it.
+            if kind == "INCIDENT" or (
+                kind == "INCIDENT_AFTERMATH"
+                and dict(plan.input_fields).get("aftermath_state") == "rolling"
+                and dict(plan.race_fields).get("incident_class") != "probable_impact"
+            ):
+                return True
+            if self.arc.flag and kind in BATTLES | POSITIONS | PACE | {"FIELD_FACT"}:
+                return True
+            if hold_for_story(plan, self.recent, now):
+                return True
+            if kind in TIMING | PACE:
+                return self.finished_session == plan.session_id
         if self.finished_session == plan.session_id and kind in BATTLES | {
             "FIELD_FACT",
             "LAP_COMPLETE",
@@ -300,6 +317,8 @@ class DirectorMemory:
                 self.position(subject, None, current)
 
     def clear(self) -> None:
+        if self.arc is not None:
+            self.arc = RaceArc()
         self.spoken_trend = None
         self.recent.clear()
         self.finished_session = None

@@ -127,6 +127,7 @@ class VerifyIntent:
     allowed_sentences: tuple[str, ...] = ()
     experimental_free_wording: bool = False
     director_recap: bool = False
+    director_narrative: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,13 +218,23 @@ def _shape_reasons(text: str) -> list[str]:
     return reasons
 
 
-def free_wording_reasons(text: str, *, recap: bool = False) -> list[str]:
+def free_wording_reasons(text: str, *, recap: bool = False, narrative: bool = False) -> list[str]:
     """Speech shape only, deliberately no claim/wording or language verification.
 
     Non-ASCII driver names do not imply non-English speech. This experiment
     never asserts that a sentence's facts have been independently verified.
     """
     text = " ".join(text.split())
+    if narrative:
+        sentences = text.removesuffix(".").split(". ")
+        if (
+            not text.endswith(".")
+            or len(sentences) > 7
+            or len(text) > 900
+            or len(text.split()) > 124
+        ):
+            return ["too_long"]
+        return [r for s in sentences for r in free_wording_reasons(s + ".")]
     if recap and text.count(". ") == 1 and len(text) <= 320 and len(text.split()) <= 44:
         lead, summary = text.split(". ")
         return free_wording_reasons(lead + ".") + free_wording_reasons(summary)
@@ -257,7 +268,9 @@ class SemanticVerifier:
 
         claims = () if intent.experimental_free_wording else (f"required-frame:{intent.family}",)
         reasons = (
-            free_wording_reasons(intent.text, recap=intent.director_recap)
+            free_wording_reasons(
+                intent.text, recap=intent.director_recap, narrative=intent.director_narrative
+            )
             if intent.experimental_free_wording
             else _shape_reasons(intent.text)
         )
@@ -267,7 +280,9 @@ class SemanticVerifier:
             if intent.text.casefold() in {text.casefold() for text in intent.allowed_sentences}:
                 # The exact pre-authorized local recap follows the same per-sentence
                 # size and punctuation limits as the remote two-sentence delivery.
-                if intent.director_recap and ". " in intent.text:
+                if intent.director_narrative:
+                    reasons = free_wording_reasons(intent.text, narrative=True)
+                elif intent.director_recap and ". " in intent.text:
                     reasons = free_wording_reasons(intent.text, recap=True)
                 else:
                     reasons = [reason for reason in reasons if reason != "non_en_contract"]

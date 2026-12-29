@@ -74,6 +74,7 @@ class CommentaryUtterance:
     source_ms: int | None = None
     obsolete: CancelProbe | None = None
     recap: bool = False
+    narrative: bool = False
     on_output: Callable[[], None] | None = None
 
 
@@ -495,7 +496,15 @@ class ProcessTtsSink:
                         **({"on_signal": started} if utterance.start_by_ms is not None else {}),
                     )
 
-                if (
+                if utterance.narrative and self.settings.tts_backend == "supertonic":
+                    # Start with a short lead. Bound later chunks without splitting decimals.
+                    sentences = spoken_text.removesuffix(".").split(". ")
+                    result = speak_part(sentences[0] + ".")
+                    for i in range(1, len(sentences), 2):
+                        if not result.spoken:
+                            break
+                        result = speak_part(". ".join(sentences[i : i + 2]) + ".")
+                elif (
                     utterance.recap
                     and ". " in spoken_text
                     and self.settings.tts_backend == "supertonic"

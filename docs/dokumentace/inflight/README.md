@@ -44,6 +44,14 @@ mode = shadow
 
 Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro běžnou aktualizaci nebo C pro živější formulaci souboje. Model dostane až tři ověřené varianty a vybere jednu anglickou větu do 24 slov. Pokud existuje jiná možnost, režie vynechá začátky posledních tří přijatých vět z posledních 120 s. Starší údaje se do výběru formulací nekopírují. Rozpočet 512 tokenů je pevný. Role jezdců, čísla a jednotky se kontrolují proti platnému podkladu. Při odmítnutí může zaznít připravená věta ze stejného podkladu.
 
+### Director 5.9
+
+[Profil `director_story_59`](../../../CONFIG.md) navazuje na 5.8. Režie sleduje, kam se vůz posunul od první známé pozice, jak se vyvíjelo první kolo a kdy se ze soupeře vpředu stal pronásledovatel. Posun z P20 na P13 znamená čistý zisk sedmi míst. Startovní rošt ani počet předjetí z něj odvodit nelze. Výpočet pořadí a grafika V5 zůstávají stejné.
+
+V `src/irswitch/events/` ukládá `director_arc.py` pozorování i v době, kdy komentátor mlčí. Změna relace, části víkendu, běhu nebo sledovaného jezdce paměť oddělí. `director_memory.py` omezuje opakování podle přijatých promluv. `director_59.py` připravuje [podklady pro model](../../v2.0.0/remote-commentary-microplan.md#director-59), kontroluje odpověď a nabízí místní zálohu. Dříve změřený odstup se popisuje v minulém čase. Změna pořadí či výměna soupeře může čekající hlášení souboje zneplatnit ještě před začátkem řeči.
+
+Při dostatku podkladů míří shrnutí prvního kola na 20 až 35 s a závěrečný rozbor na 30 až 45 s. Skutečná délka závisí na odpovědi a hlasu. Pouze závodní `FINISH` má na zahájení řeči 12 s. Ostatní lhůty pro začátek řeči se nemění. Při testu porovnej první kolo, změnu rolí soupeřů a celý dojezd v záznamu se stopou komentáře. Ověř i poslední větu před koncem přenosu.
+
 ### Director 5.8
 
 [Volitelný profil](../../../CONFIG.md) rozlišuje uvítání streamu v OBS a úvod do každé části víkendu. Úvod má až tři pokusy s odstupem 9 s. Další čekající úvod dostane prostor 13 s po potvrzeném přehrání. Projev vychází z pohledu palubní kamery. Jméno vlastního jezdce se do zadání ani zálohy nedává. Jména soupeřů zůstávají pro rozlišení vztahů. Rozbor obou odstupů míří na 8 až 14 s. Při chybějících podkladech režie vynechá pouhé zopakování pořadí.

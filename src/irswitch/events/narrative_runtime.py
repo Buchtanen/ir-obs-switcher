@@ -27,7 +27,9 @@ from irswitch.contracts.runtime_catalog import load_runtime_catalog as load_narr
 from irswitch.events.commentary_microplan import Microplan, digest
 from irswitch.events.detector_bank import DetectorBank
 from irswitch.events.director_58 import allows_long, fallback_58
+from irswitch.events.director_59 import fallback_59
 from irswitch.events.director_analysis import allows_two
+from irswitch.events.director_arc import RaceArc, correct_snapshots, retains_observation
 from irswitch.events.director_memory import (
     BATTLES,
     POSITIONS,
@@ -1467,6 +1469,19 @@ class NarrativeRuntime:
                 and not (use_56 and self._memory.editorial)
             ):
                 parsed = None
+            arc = (
+                self._memory.arc
+                if use_56 and part.batch.timeline.get("narrativeRunActive", True)
+                else None
+            )
+            if (
+                arc
+                and previous
+                and identity.get("phase") == "EXIT"
+                and retains_observation(previous, None, "EXIT")
+            ):
+                self._current_microplans[(previous.session_id, previous.correlation_id)] = previous
+                continue
             if parsed and use_56 and self._memory.editorial:
                 epoch = dict(parsed.story_fields).get("epoch")
                 if isinstance(epoch, int) and epoch != self._microplan_epoch:
@@ -1474,9 +1489,31 @@ class NarrativeRuntime:
                     self._current_microplans.clear()
                     self._memory.clear()
                     previous = None
+                if arc and self._memory.arc:
+                    arc = self._memory.arc
+                    if (
+                        arc.finished
+                        and parsed.beat_id != "FINISH"
+                        and arc.identity
+                        == (parsed.session_id, epoch, dict(parsed.story_fields).get("session"))
+                    ):
+                        continue
+                    parsed = arc.observe(parsed)
+                    correct_snapshots(parsed, self._current_microplans)
+                    if (
+                        previous
+                        and previous == self._selected_microplan
+                        and self._lane in {"committed", "building"}
+                        and retains_observation(previous, parsed, str(identity.get("phase")))
+                    ):
+                        self._current_microplans[(previous.session_id, previous.correlation_id)] = (
+                            previous
+                        )
+                        continue
                 self._memory.correct_order(parsed, self._current_microplans)
                 if (
-                    parsed.beat_id == "HUNTING"
+                    not arc
+                    and parsed.beat_id == "HUNTING"
                     and dict(parsed.race_fields).get("gap_change") == "opening"
                 ):
                     # The stock fallback also claims the gap is closing. Withdraw the whole offer.
@@ -1517,12 +1554,16 @@ class NarrativeRuntime:
                 use_56
                 and previous
                 and parsed
+                and not arc
                 and previous.beat_id in BATTLES
                 and self._lane == "building"
                 and previous == self._selected_microplan
             ):
                 parsed = update_battle(previous, parsed, phase=str(identity.get("phase")))
-            if use_56 and identity.get("eventType") in POSITIONS:
+            if use_56 and (
+                identity.get("eventType") in POSITIONS
+                or (arc and identity.get("eventType") == "OVERTAKE")
+            ):
                 old = self._memory.positions.get(str(identity["subject"]))
                 if (
                     identity.get("phase") in {"EXIT", "CANCEL"}
@@ -1971,10 +2012,14 @@ class NarrativeRuntime:
             # Application-owned policy frozen before IO, never from model output.
             self._realization["wordingPolicy"] = self._realization_wording_policy()
             if (
-                self._realization["wordingPolicy"] == "director_story_58"
+                self._realization["wordingPolicy"] in {"director_story_58", "director_story_59"}
                 and self._selected_microplan
             ):
-                backup = fallback_58(self._selected_microplan)
+                backup = (
+                    fallback_59
+                    if self._realization["wordingPolicy"] == "director_story_59"
+                    else fallback_58
+                )(self._selected_microplan)
                 self._realization["verifyAllowedSentences"] = [backup]
                 self._realization["verifyRequiredClaimSurface"] = backup.rstrip(".")
         self._utterance = None
@@ -2045,8 +2090,17 @@ class NarrativeRuntime:
             self._memory.signature = signature
         self._memory.editorial = bool(
             self._realization_wording_policy
-            and self._realization_wording_policy() in {"director_story_57", "director_story_58"}
+            and self._realization_wording_policy()
+            in {"director_story_57", "director_story_58", "director_story_59"}
         )
+        if (
+            self._realization_wording_policy
+            and self._realization_wording_policy() == "director_story_59"
+        ):
+            if self._memory.arc is None:
+                self._memory.arc = RaceArc()
+        else:
+            self._memory.arc = None
         return self._narrative_run_active and self._runtime in {"ready", "degraded"}
 
     def _choose_56(self, effects: list[str]) -> None:
@@ -2141,6 +2195,7 @@ class NarrativeRuntime:
                     if self._realization_wording_policy and self._realization_wording_policy() in {
                         "director_story_57",
                         "director_story_58",
+                        "director_story_59",
                     }:
                         if (
                             self._memory.upcoming(
@@ -2521,13 +2576,24 @@ class NarrativeRuntime:
                 isinstance(self._realization, dict)
                 and isinstance(self._realization.get("microplan"), dict)
                 and self._realization.get("wordingPolicy")
-                in {"experimental_free", "director_story", "director_story_57", "director_story_58"}
+                in {
+                    "experimental_free",
+                    "director_story",
+                    "director_story_57",
+                    "director_story_58",
+                    "director_story_59",
+                }
                 and command.payload.get("backend") == "qwen_compiled"
+            ),
+            director_narrative=bool(
+                self._realization
+                and self._realization.get("wordingPolicy") == "director_story_59"
+                and self._realization.get("microplan")
             ),
             director_recap=(
                 isinstance(self._realization, dict)
                 and self._realization.get("wordingPolicy")
-                in {"director_story_57", "director_story_58"}
+                in {"director_story_57", "director_story_58", "director_story_59"}
                 and isinstance(self._realization.get("microplan"), dict)
                 and (
                     allows_two(Microplan.from_dict(self._realization["microplan"]))
@@ -2664,8 +2730,14 @@ class NarrativeRuntime:
         beat_id = self._realization.get("beatId")
         if "microplan" in self._realization:
             self._utterance["microplan"] = self._realization["microplan"]
-            if self._realization.get("wordingPolicy") in {"director_story_57", "director_story_58"}:
+            if self._realization.get("wordingPolicy") in {
+                "director_story_57",
+                "director_story_58",
+                "director_story_59",
+            }:
                 self._utterance["director57"] = True
+                if self._realization.get("wordingPolicy") == "director_story_59":
+                    self._utterance["director59"] = True
             self._utterance["configSignature"] = self._realization.get("configSignature")
         opportunity_id = self._opportunity_id
         self._begin_speech_projection(
@@ -2809,6 +2881,8 @@ class NarrativeRuntime:
                 self._utterance, now_ms=int(command.enqueued_mono_ms)
             )
         )
+        if superseded:
+            effects.append("speech_superseded_before_output")
         source_kind = self._speech_source_kind
         director_policy = self._terminal_director_policy
         self._retain_speech_terminal(

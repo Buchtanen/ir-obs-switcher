@@ -1265,6 +1265,7 @@ class RaceRuntime:
             director_56=bool(model and model.director_56),
             director_story=bool(model and model.uses_story),
             director_58=bool(model and model.uses_58),
+            director_59=bool(model and model.uses_59),
         )
         if publication is not None and self._speech_draft_cache is not None:
             self._speech_draft_cache.observe_publication(publication)
