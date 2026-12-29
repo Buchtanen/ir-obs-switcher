@@ -237,7 +237,13 @@ def brief_59(p: Microplan, history: tuple[Packet, ...], now_ms: int) -> Packet:
                         facts["earlier_" + side + "_seconds"] = prior
                         facts[side + "_trend"] = "narrowed" if gap < prior else "widened"
 
-        if any(key.endswith("_trend") for key in facts):
+        if f.get("first_race_snapshot"):
+            chapter = "joining the race"
+            goal = (
+                "Set the scene for someone tuning in during the race. Lead with his P position. "
+                "Give the gap to the car ahead first, then the gap to the car behind. Use exact digits and say seconds after each value. No suggestion of a change or an earlier position."
+            )
+        elif any(key.endswith("_trend") for key in facts):
             goal = "Describe the changing gaps around his P position. Keep the focus on one of them. No P numbers for adjacent cars. Past tense, never invent a cause or say whether the field changed."
         elif f.get("change") and not any(r["beat_id"] == "FIELD_FACT" for r in recent):
             facts.update(first_seen=f["first_rank"], net_gain=f["change"])
@@ -321,6 +327,11 @@ def fallback_59(p: Microplan) -> str:
             result += f" He was already in P{step} early in the lap, and there was more movement before he crossed the line."
         return result
     if k == "FIELD_FACT" and (pos := v.get("current_position")):
+        if f.get("first_race_snapshot"):
+            return (
+                f"He was running in P{pos}. There were {f['front_gap_seconds']} seconds to the car ahead "
+                f"and {f['rear_gap_seconds']} seconds back to the next car."
+            )
         for side in ("front", "rear"):
             prev, latest = f.get("earlier_" + side), f.get(side + "_gap_seconds")
             if prev and latest and abs(float(prev) - float(latest)) >= 0.35:
@@ -411,6 +422,20 @@ def check_59(text: str, p: Microplan, packet: Packet) -> list[str]:
     positions.update(m["he_reached"] for m in v.get("his_race_in_order", []))
     if any(int(n) not in positions for n in re.findall(r"\bP(\d+)\b", text)):
         return ["position"]
+    if packet["chapter"] == "joining the race":
+        # The two values alone cannot tell us whether the model switched sides.
+        gaps = re.findall(r"\b(\d+(?:\.\d+)?)[ -]seconds?\b", text, re.I)
+        if (
+            not re.search(rf"\bP{v['position']}\b", text)
+            or not re.search(r"\b(?:ahead|in front)\b.+\b(?:behind|back)\b", text, re.I)
+            or [float(x) for x in gaps] != [v["front_seconds"], v["rear_seconds"]]
+            or re.search(
+                r"\b(?:gained|closed|lost|opened|narrowed|widened|rose|fell|climbed|dropped)\b",
+                text,
+                re.I,
+            )
+        ):
+            return ["opening_order"]
     if k in MOVES | {"FINISH"}:
         if reasons := _result_reasons(text, v):
             return reasons

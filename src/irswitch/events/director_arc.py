@@ -116,6 +116,16 @@ class RaceArc:
                 )
             return replace(p, race_fields=tuple(f.items()))
         if pos and k in MOVES | {"FIELD_FACT", "FINISH"}:
+            if (
+                k == "FIELD_FACT"
+                and self.position is None
+                and lap
+                and lap > 1
+                and not f.get("net_places")
+                and _positive(f.get("front_gap_seconds"))
+                and _positive(f.get("rear_gap_seconds"))
+            ):
+                f["first_race_snapshot"] = 1
             old = _place(data.get("old_position"))
             if self.position != pos:
                 self.field_sample = None

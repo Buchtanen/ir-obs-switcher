@@ -353,3 +353,40 @@ def test_corrected_opponent_also_supersedes_finish_milestone():
     assert not retains_observation(old, fresh, "UPDATE")
     end = arc.observe(observed(race(4, "FINISH", position=6), at=4000, net_places=1))
     assert "Vega" in fallback_59(end) and "Mori" not in fallback_59(end)
+
+
+def test_joining_mid_race_establishes_the_order_once():
+    arc = RaceArc()
+
+    def sample(i, lap=12):
+        return observed(
+            race(i, "FIELD_FACT", position=5, lap=lap),
+            lap=lap,
+            at=i * 30000,
+            front_gap_seconds=1.4,
+            rear_gap_seconds=2.14,
+            last_scored_lap="1:34.372",
+        )
+
+    first = arc.observe(sample(1))
+    opening = brief_59(first, (), 30000)
+    assert opening.get("chapter") == "joining the race"
+    assert opening["evidence"]["position"] == 5
+    assert "P5" in fallback_59(first)
+    assert (
+        check_59(
+            "In P5 the gap ahead was 1.4 seconds, with 2.14 seconds to the next car behind.",
+            first,
+            opening,
+        )
+        == []
+    )
+    for bad in (
+        "In P5 the gap ahead was 2.14 seconds, with 1.4 seconds to the next car behind.",
+        "In P5 the gap behind was 1.4 seconds, with 2.14 seconds to the next car ahead.",
+        "He was running in P5 during this part of the race.",
+    ):
+        assert check_59(bad, first, opening) == ["opening_order"]
+    for i in [2, 3]:
+        assert brief_59(arc.observe(sample(i)), (), 30000 * i)["silence"] == "no_new_angle"
+    assert brief_59(RaceArc().observe(sample(1, 1)), (), 30000)["silence"] == "no_new_angle"
