@@ -1,5 +1,7 @@
 # Dokumentace irswitch — mapa pro lidi i modely
 
+**Rozpracovaný Director 5.9 (PR #393)** · [Příběh závodu a dojezd](inflight/README.md#director-59) · [Výběr tématu a formulace komentáře](inflight/README.md#director-56) · [Test Broadcast V5 a hlasu ve VR, návrat k Pit Wall V4](inflight/README.md#test-ve-vr) · [Nastavení](../../CONFIG.md)
+
 **Aktuální stav (2026-09-25):** NarrativeRuntime již je na `master`; staré poznámky o integrační větvi níže jsou historické. Nový topic `feat/remote-commentary-microplan` popisuje [remote M1, skutečné vstupní fakty a provozní test](../v2.0.0/remote-commentary-microplan.md). Konfigurace: [CONFIG.md](../../CONFIG.md), stav modelu: [API.md](../../API.md). Chybějící historické doménové stránky tato změna neobnovuje; aktuální runtime najdeš přes v2 index a handover.
 
 **Čti tohle dřív, než začneš grepovat `src/`.** Po změně kódu **stejnou složku zase aktualizuj** (skill `dokumentace`, agent `docs-keeper`). Tichý skip není OK — buď page, nebo `Docs: no change (reason …)`.
@@ -29,8 +31,9 @@ Není to náhrada kontraktů. INI, HTTP a release zůstanou v souborech dole.
 | OBS WebSocket, stream start/stop | [obs](domeny/obs.md) | policy v clientovi |
 | HTTP/WS, `/health`, admin, GR | [server](domeny/server.md), [API.md](../../API.md) | `logic/` z handleru |
 | Overlay HUD, V4, tape | [overlay](domeny/overlay.md), [V4 spec](../../assets/overlay/themes/docs/overlay_v4_layout_sizing_motion_spec.md) | scene switcher |
+| Buchtanen Broadcast V5 a samostatné SYSINFO (PR #393) | [Profil pro VR](inflight/README.md#test-ve-vr), [zdroj OBS](../../API.md#get-overlay), [data pro renderer](../../API.md#get-apioverlaysnapshot) | komentář a LLM |
 | Battle / lap / pit, arbitration, fan-out | [events](domeny/events.md) | interpretace v `iracing/` |
-| TTS, sequence graph, director | [commentary](domeny/commentary.md) | HUD copy |
+| TTS, paměť závodu a Director 5.9 (PR #393) | [Tok dat a soubory](inflight/README.md#director-59), [zadání pro model](../v2.0.0/remote-commentary-microplan.md#director-59) | HUD copy |
 | RaceState, observer, gapy | [race](domeny/race.md) | scene switcher |
 | BLE tep, sysinfo, LHM | [bio](domeny/bio.md), [system](domeny/system.md) | `iracing/` |
 | INI, hot-reload | [config](domeny/config.md), [CONFIG.md](../../CONFIG.md) | — |

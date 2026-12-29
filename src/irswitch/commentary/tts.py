@@ -69,6 +69,13 @@ class CommentaryUtterance:
     story_token: MiniStoryToken | None = None
     graph_candidate: GraphCandidate | None = None
     editorial_score: float | None = None
+    source_event: str | None = None
+    start_by_ms: int | None = None
+    source_ms: int | None = None
+    obsolete: CancelProbe | None = None
+    recap: bool = False
+    narrative: bool = False
+    on_output: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -193,6 +200,12 @@ class ProcessTtsSink:
     _interrupt_generation: int = field(default=0, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _sentinel: object = field(default_factory=object, init=False, repr=False)
+    _results: dict[str, TtsResult] = field(default_factory=dict, init=False, repr=False)
+
+    def result_for(self, event_id: str) -> TtsResult | None:
+        """Return only the terminal result belonging to this utterance."""
+        with self._idle:
+            return self._results.get(event_id)
 
     def enqueue(self, utterance: CommentaryUtterance) -> None:
         """Accept a validated line. Must not block the race loop.
@@ -209,6 +222,7 @@ class ProcessTtsSink:
         accepted = True
         replaced: CommentaryUtterance | None = None
         with self._idle:
+            self._results.pop(utterance.event_id, None)
             waiters = self._pending - (1 if self._speaking else 0)
             if waiters >= 1:
                 try:
@@ -319,12 +333,18 @@ class ProcessTtsSink:
             with self._idle:
                 self._speaking = True
                 generation = self._interrupt_generation
+                self.last_result = None
             try:
                 self._speak(utterance, generation)
             except Exception:
                 logger.exception("tts serial worker failed")
             finally:
                 with self._idle:
+                    self._results[utterance.event_id] = self.last_result or TtsResult(
+                        backend=self.settings.tts_backend, spoken=False, error="not played"
+                    )
+                    while len(self._results) > 32:
+                        self._results.pop(next(iter(self._results)))
                     self._speaking = False
                     self._pending = max(0, self._pending - 1)
                     if self._pending == 0:
@@ -334,8 +354,30 @@ class ProcessTtsSink:
         if generation is None:
             generation = self._interrupt_generation
 
+        output_started = False
+
         def cancelled() -> bool:
-            return generation != self._interrupt_generation
+            if generation != self._interrupt_generation:
+                return True
+            if output_started or utterance.start_by_ms is None:
+                return False
+            return time.monotonic() * 1000 >= utterance.start_by_ms or (
+                utterance.obsolete is not None and utterance.obsolete()
+            )
+
+        def started(signal_ms: int) -> None:
+            nonlocal output_started
+            if not output_started and utterance.on_output:
+                utterance.on_output()
+            if not output_started and utterance.source_ms is not None:
+                logger.info(
+                    "director57 audio event=%s utterance=%s signalMonoMs=%d eventToSignalMs=%d",
+                    utterance.source_event,
+                    utterance.event_id,
+                    signal_ms,
+                    signal_ms - utterance.source_ms,
+                )
+            output_started = True
 
         if cancelled():
             return
@@ -351,7 +393,9 @@ class ProcessTtsSink:
             self.settings.scheduler, "llm_past_framing", True
         )
         outcome: PolishOutcome | None = None
-        if self.settings.llm_polish:
+        # NarrativeRuntime has already generated and verified this line. The
+        # legacy polish endpoint would make a second request after selection.
+        if self.settings.llm_polish and utterance.event_type != "NARRATIVE_RUNTIME":
             polish_kwargs: dict[str, Any] = {
                 "past": past,
                 "driver_names": utterance.hero_names,
@@ -427,23 +471,51 @@ class ProcessTtsSink:
             with duck_for_speech(self.settings) as ducker:
                 if cancelled():
                     return
-                result = speak_text(
-                    spoken_text,
-                    locale=utterance.locale,
-                    voice=self.settings.tts_voice,
-                    rate=self.settings.tts_rate,
-                    backend=self.settings.tts_backend,
-                    device=self.settings.audio_device,
-                    timeout_s=speak_timeout_s(
-                        self.settings,
-                        event_type=utterance.event_type,
-                        node=utterance.node,
-                    ),
-                    runner=self.runner,
-                    cancelled=cancelled,
-                    steps=self.settings.tts_steps,
-                    wait_before_play=lambda: ducker.wait_faded(cancelled),
-                )
+                # Subprocess backends have no separate synthesis/PCM boundary.
+                # Preserve hard interrupts, but stop checking start freshness at dispatch.
+                if utterance.start_by_ms is not None and self.settings.tts_backend != "supertonic":
+                    output_started = True
+
+                def speak_part(part: str) -> TtsResult:
+                    return speak_text(
+                        part,
+                        locale=utterance.locale,
+                        voice=self.settings.tts_voice,
+                        rate=self.settings.tts_rate,
+                        backend=self.settings.tts_backend,
+                        device=self.settings.audio_device,
+                        timeout_s=speak_timeout_s(
+                            self.settings,
+                            event_type=utterance.event_type,
+                            node=utterance.node,
+                        ),
+                        runner=self.runner,
+                        cancelled=cancelled,
+                        steps=self.settings.tts_steps,
+                        wait_before_play=lambda: ducker.wait_faded(cancelled),
+                        **({"on_signal": started} if utterance.start_by_ms is not None else {}),
+                    )
+
+                if utterance.narrative and self.settings.tts_backend == "supertonic":
+                    # Start with a short lead. Bound later chunks without splitting decimals.
+                    sentences = spoken_text.removesuffix(".").split(". ")
+                    result = speak_part(sentences[0] + ".")
+                    for i in range(1, len(sentences), 2):
+                        if not result.spoken:
+                            break
+                        result = speak_part(". ".join(sentences[i : i + 2]) + ".")
+                elif (
+                    utterance.recap
+                    and ". " in spoken_text
+                    and self.settings.tts_backend == "supertonic"
+                ):
+                    lead, summary = spoken_text.split(". ", 1)
+                    result = speak_part(lead + ".")
+                    if result.spoken:
+                        output_started = True
+                        result = speak_part(summary)
+                else:
+                    result = speak_part(spoken_text)
         finally:
             if registry is not None and token is not None:
                 state_before = registry.state_of(token)
@@ -590,6 +662,7 @@ def speak_text(
     cancelled: CancelProbe | None = None,
     steps: int = 6,
     wait_before_play: Callable[[], None] | None = None,
+    on_signal: Callable[[int], None] | None = None,
 ) -> TtsResult:
     """Blocking speak for a worker thread. Fail-soft; never raises to callers."""
     spoken = (text or "").strip()
@@ -622,6 +695,7 @@ def speak_text(
                 locale=locale,
                 cancelled=cancelled,
                 before_play=wait_before_play,
+                on_signal=on_signal,
             )
         else:
             _speak_espeak(
@@ -680,6 +754,7 @@ def _speak_supertonic(
     locale: str,
     cancelled: CancelProbe | None,
     before_play: Callable[[], None] | None = None,
+    on_signal: Callable[[int], None] | None = None,
 ) -> None:
     from irswitch.commentary.supertonic_backend import PlaybackInterrupted
     from irswitch.commentary.supertonic_backend import speak as speak_supertonic
@@ -695,6 +770,7 @@ def _speak_supertonic(
             locale=locale,
             cancelled=cancelled,
             before_play=before_play,
+            **({"on_signal": on_signal} if on_signal is not None else {}),
         )
     except PlaybackInterrupted as exc:
         raise _TtsInterrupted from exc

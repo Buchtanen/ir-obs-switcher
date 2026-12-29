@@ -530,3 +530,8 @@ html.preview-layout .widget {
 .layer.empty {
   display: none;
 }
+
+/* Presentation only: includes future/dynamic HUD roots, leaves telemetry and speech running. */
+html.sysinfo-only body > :not(#sysinfo-widget) {
+  display: none !important;
+}

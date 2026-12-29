@@ -91,6 +91,9 @@ def presentation_payload() -> dict[str, Any]:
     theme = "cyber_racing"
     v4_assets = False
     v4_renderer = False
+    v5_renderer = False
+    sysinfo = "off"
+    label = ""
     language = "en"
     try:
         from irswitch.server.api import get_app_config
@@ -101,10 +104,22 @@ def presentation_payload() -> dict[str, Any]:
             v4_assets = bool(cfg.overlay.v4.assets)
             v4_renderer = bool(cfg.overlay.v4.renderer)
             language = cfg.overlay.language or language
+            v5_renderer = cfg.overlay.v5_renderer
+            sysinfo = cfg.overlay.v5_sysinfo
+            candidate = cfg.commentary_v2
+            if v5_renderer and candidate and candidate.valid and candidate.snapshot:
+                label = str(candidate.snapshot.values.get("commentary.driver_nickname") or "")
     except Exception:
         logger.debug("Overlay theme lookup failed", exc_info=True)
     dumped = AssetManifest(theme, web_root()).to_dict()
     payload: dict[str, Any] = {"theme": dumped["theme"], "assets": dumped["assets"]}
+    payload["v5"] = {
+        "renderer": v5_renderer,
+        "sysinfo": sysinfo,
+        "language": language,
+        "copyCatalog": copy_catalog_for_renderer(language),
+        "driverLabel": label,
+    }
     if v4_assets or v4_renderer:
         v4_block: dict[str, Any] = {
             "assets": v4_assets,
@@ -144,6 +159,14 @@ async def handle_overlay_i18n(request: web.Request) -> web.Response:
 
 
 async def handle_overlay_page(request: web.Request) -> web.StreamResponse:
+    from irswitch.server.api import get_app_config
+
+    query = request.query
+    if "demo" not in query and query.get("layout") not in {"golden", "preview"}:
+        cfg = get_app_config()
+        renderer = query.get("renderer")
+        if renderer == "v5" or (not renderer and cfg and cfg.overlay.v5_renderer):
+            return _file_response("overlay/broadcast-v5.html")
     return _file_response("overlay/index.html")
 
 

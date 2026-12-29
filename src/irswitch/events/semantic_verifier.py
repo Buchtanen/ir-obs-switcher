@@ -8,6 +8,7 @@ and does not activate the live narrative actor.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -124,6 +125,9 @@ class VerifyIntent:
     stale_bundle: bool = False
     external_failure: bool = False
     allowed_sentences: tuple[str, ...] = ()
+    experimental_free_wording: bool = False
+    director_recap: bool = False
+    director_narrative: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,6 +218,34 @@ def _shape_reasons(text: str) -> list[str]:
     return reasons
 
 
+def free_wording_reasons(text: str, *, recap: bool = False, narrative: bool = False) -> list[str]:
+    """Speech shape only, deliberately no claim/wording or language verification.
+
+    Non-ASCII driver names do not imply non-English speech. This experiment
+    never asserts that a sentence's facts have been independently verified.
+    """
+    text = " ".join(text.split())
+    if narrative:
+        sentences = text.removesuffix(".").split(". ")
+        if (
+            not text.endswith(".")
+            or len(sentences) > 7
+            or len(text) > 900
+            or len(text.split()) > 124
+        ):
+            return ["too_long"]
+        return [r for s in sentences for r in free_wording_reasons(s + ".")]
+    if recap and text.count(". ") == 1 and len(text) <= 320 and len(text.split()) <= 44:
+        lead, summary = text.split(". ")
+        return free_wording_reasons(lead + ".") + free_wording_reasons(summary)
+    reasons = [reason for reason in _shape_reasons(text) if reason != "non_en_contract"]
+    if re.search(r"[.!?]\s", text) and "sentence_count" not in reasons:
+        reasons.append("sentence_count")
+    if len(text) > 200 and "too_long" not in reasons:
+        reasons.append("too_long")
+    return reasons
+
+
 class SemanticVerifier:
     """Accepts one visible sentence against one frozen family claim frame."""
 
@@ -234,16 +266,29 @@ class SemanticVerifier:
         if _lexicon_invalid(intent):
             return _failed("realization_input_invalid")
 
-        claims = (f"required-frame:{intent.family}",)
-        reasons = _shape_reasons(intent.text)
-        if intent.allowed_sentences:
+        claims = () if intent.experimental_free_wording else (f"required-frame:{intent.family}",)
+        reasons = (
+            free_wording_reasons(
+                intent.text, recap=intent.director_recap, narrative=intent.director_narrative
+            )
+            if intent.experimental_free_wording
+            else _shape_reasons(intent.text)
+        )
+        if intent.allowed_sentences and not intent.experimental_free_wording:
             # These are input-derived complete realizations, supplied before IO.
             # Names may contain accents; this does not change the EN grammar.
             if intent.text.casefold() in {text.casefold() for text in intent.allowed_sentences}:
-                reasons = [reason for reason in reasons if reason != "non_en_contract"]
+                # The exact pre-authorized local recap follows the same per-sentence
+                # size and punctuation limits as the remote two-sentence delivery.
+                if intent.director_narrative:
+                    reasons = free_wording_reasons(intent.text, narrative=True)
+                elif intent.director_recap and ". " in intent.text:
+                    reasons = free_wording_reasons(intent.text, recap=True)
+                else:
+                    reasons = [reason for reason in reasons if reason != "non_en_contract"]
             else:
                 reasons.append("required_missing")
-        if not reasons:
+        if not reasons and not intent.experimental_free_wording:
             reasons = (
                 []
                 if intent.allowed_sentences

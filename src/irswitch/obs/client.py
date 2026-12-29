@@ -1660,32 +1660,22 @@ class ObsClient:
 
         try:
 
-            def _stop() -> bool:
-                try:
-                    if hasattr(self._client, "stop_stream"):
-                        response = self._client.stop_stream()
-                    else:
-                        # Fallback: try direct call
-                        response = self._client.stop_stream()
-                    return response is not None
-                except Exception as e:
-                    error_str = str(e).lower()
-                    # If stream is not running, that's okay
-                    if (
-                        "not running" in error_str
-                        or "not active" in error_str
-                        or "not streaming" in error_str
-                    ):
-                        logger.debug("Stream not running")
-                        return True
-                    raise
-
-            success = await asyncio.to_thread(_stop)
-            if success:
-                logger.info("Stream stopped successfully")
-            else:
-                logger.warning("Failed to stop stream")
-            return success
+            client = self._client
+            response = await asyncio.to_thread(client.stop_stream)
+            # A successful StopStream RPC may have an empty payload. Observe the
+            # output instead of treating None as a failure or issuing a second stop.
+            if response is None:
+                for attempt in range(3):
+                    if attempt:
+                        await asyncio.sleep(0.2)
+                    status = await asyncio.to_thread(client.get_stream_status)
+                    if getattr(status, "output_active", None) is False:
+                        break
+                else:
+                    logger.warning("OBS did not confirm the end of the stream")
+                    return False
+            logger.info("Stream stopped successfully")
+            return True
 
         except Exception as e:
             error_str = str(e).lower()

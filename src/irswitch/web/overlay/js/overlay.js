@@ -1,9 +1,8 @@
+import { openOverlaySocket } from "./overlay-socket.js?v=1.2.25";
 import { DisplayManager, applySysinfo, applyPersistentArt } from "./display.js";
 
 /** Bump with index.html ?v= so OBS CEF does not keep stale JS/CSS. */
-const OVERLAY_ASSET_VER = "1.2.19";
-
-const BACKOFF = [1000, 2000, 5000, 10000];
+const OVERLAY_ASSET_VER = "1.2.25";
 
 function fixtureHud() {
   return (
@@ -28,11 +27,6 @@ function armHud(live) {
     window.__v4Display?.clear?.();
     DisplayManager.clear();
   }
-}
-
-function wsUrl() {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${location.host}/ws/overlay`;
 }
 
 function applyTheme(theme) {
@@ -147,32 +141,7 @@ function applySnapshot(msg, { events = true } = {}) {
 }
 
 export function connectOverlay() {
-  let attempt = 0;
-  let socket;
-
-  function connect() {
-    socket = new WebSocket(wsUrl());
-    socket.onopen = () => {
-      attempt = 0;
-    };
-    socket.onmessage = (ev) => {
-      try {
-        onMessage(JSON.parse(ev.data));
-      } catch (err) {
-        // ignore malformed
-      }
-    };
-    socket.onclose = () => {
-      armHud(false);
-      const wait = BACKOFF[Math.min(attempt, BACKOFF.length - 1)];
-      attempt += 1;
-      setTimeout(connect, wait);
-    };
-    socket.onerror = () => {
-      socket.close();
-    };
-  }
-  connect();
+  openOverlaySocket(onMessage, () => armHud(false));
 }
 
 function remapThemeAssets(assets, theme) {
@@ -318,7 +287,8 @@ async function bootstrap() {
         window.__v4ResolvedStates = snap.v4.resolved?.states;
         if (snap.v4.renderer) useV4 = true;
       }
-      applySnapshot(snap, { events: !demo });
+      // activeEvents is legacy. V4 gets its cards from the WebSocket STATE_SNAPSHOT.
+      applySnapshot(snap, { events: !demo && !useV4 });
     }
   } catch (err) {
     // WS snapshot is the fallback

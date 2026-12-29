@@ -12,11 +12,13 @@ ownership. Not exported from ``events/__init__.py``.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from irswitch.contracts.primitives import ContractViolation, LineageId, OccurrenceId
 from irswitch.contracts.session import SessionRef
 from irswitch.events.commentary_microplan import plan_from_accepted
+from irswitch.events.director_story import enrich_story
 from irswitch.events.narrative import NarrativeAdmissionError, adapt_accepted_event
 from irswitch.events.narrative_shadow_consumer import AdaptedPublication
 from irswitch.events.stream import FrozenAcceptedEventBatch, thaw_envelope
@@ -36,6 +38,10 @@ def adapt_batch_for_shadow(
     batch: FrozenAcceptedEventBatch,
     *,
     narrative_run_active: bool = False,
+    director_56: bool = False,
+    director_story: bool = False,
+    director_58: bool = False,
+    director_59: bool = False,
 ) -> AdaptedPublication | None:
     """Adapt commentary-audience accepted events into one shadow publication.
 
@@ -67,10 +73,39 @@ def adapt_batch_for_shadow(
             continue
         fact_id = f"fact:shadow:{batch.stream_sequence}:{accepted.source_ordinal}:{index}"
         try:
-            microplan = plan_from_accepted(accepted, batch)
             envelope = thaw_envelope(accepted.envelope)
+            microplan = plan_from_accepted(
+                accepted, batch, director_56=director_56, director_58=director_58
+            )
+            if microplan is not None and director_56 and director_story:
+                microplan = enrich_story(microplan, envelope, batch)
+                if accepted.director_fields:
+                    microplan = replace(microplan, race_fields=accepted.director_fields)
+            if director_58 and director_story and director_56:
+                from irswitch.events.director_58 import project_58
+
+                microplan = project_58(accepted, batch, envelope, microplan)
+                if (
+                    director_59
+                    and microplan
+                    and envelope.event_type == "OVERTAKE"
+                    and envelope.target
+                ):
+                    from irswitch.events.director_arc import with_opponent
+
+                    microplan = with_opponent(
+                        microplan, envelope.target.car_id, envelope.target.display_name
+                    )
             payload = {
                 "sourceIdentity": {
+                    "mode": envelope.mode,
+                    "eventType": envelope.event_type,
+                    "phase": envelope.phase,
+                    "subject": envelope.subject.car_id,
+                    "source": accepted.source,
+                    "audiences": list(accepted.audiences),
+                    "sourceMonoMs": envelope.monotonic_ms,
+                    "publication": batch.stream_sequence,
                     "sessionId": batch.session_id,
                     "correlationId": envelope.correlation_id or accepted.event_id,
                 }

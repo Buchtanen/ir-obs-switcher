@@ -1,5 +1,158 @@
 # In-flight documentation — `codex/commentary-story-flow-spec`
 
+## Director 5.6
+
+Větev `feat/director-5-6` navazuje na [návrh 5.5](../../v2.0.0/director-5-5.md). Laboratorní měření popisují syntetické situace. Ověření načasování řeči vyžaduje celý závod se zvukem.
+
+### Výběr tématu
+
+Volba `[commentary.llm] director_56 = true` mění výběr řeči i bez generování modelem. Režie porovnává způsobilé podklady M2 s rozpracovanou přípravou. Přednost mají dojezd, vlajky a incidenty, poté změna pozice, živý souboj a běžné kolo. Opakování téhož útoku nemá rušit platnou přípravu. Změnu pozice lze hlásit jen v režimu události `RACE`. Pokud právě zní automatická řeč, režie po jejím dokončení znovu posoudí poslední platný výsledek. Odklad neprodlužuje platnost.
+
+Pokud se v témže souboji dvojice jezdců (`HUNTING`, fáze `ACTIVE`, `UPDATE` nebo `COMPACT`) změní odstup, režie jednou nahradí rozpracovanou větu s číslem popisem ověřeného přibližování. Další potvrzení stejného trendu neprodlouží platnost věty a staré číslo nezazní, zatímco HUD dál ukazuje aktuální odstup.
+
+Jakmile přehrávač přijme větu o přibližování bez čísla, další průběžné aktualizace stejné dvojice do konce původní platnosti nevyvolají nový požadavek na komentář. Změnu soupeře nebo ukončení souboje zpracuje režie ihned.
+
+V závodě má potvrzené pořadí tří jezdců (`BATTLE_FOR_POSITION`) přednost před samostatným hlášením o útoku nebo tlaku. Jsou potřeba tři různí jezdci, sousední pozice a oba kladné odstupy z téže události. Změna pozice má vyšší prioritu. U pohybu nebo výjezdu mimo trať po incidentu smí zaznít celkový počet trestných bodů, pokud zdroj dodá platný přírůstek i součet.
+
+Paměť se mění, až když přehrávač přijme větu. Změna identifikátoru souboje sama o sobě nestačí k novému hlášení.
+
+| Situace | Kdy dostane znovu prostor |
+|---|---|
+| Stejný útok, přibližování, tlak nebo pořadí trojice | Po 75 s. Při stíhání může dřív zaznít první změřený odstup nebo zisk alespoň 0,25 s. |
+| Stejná průběžná pozice nebo stejný čas běžného kola | Po 150 s. Změna čísla kola sama o sobě nestačí k opakování pozice. |
+| Stejný stav pohybu nebo jízdy mimo trať po incidentu | Po 60 s. Změna stavu se vyhodnotí hned. |
+| Běžný čas kola během souboje | Nejdříve 60 s po hlášení souboje téhož jezdce. Osobní rekord a změna pozice mohou zaznít hned. |
+
+Po dojezdu se pro danou relaci potlačí běžné údaje o pořadí, kolech a soubojích. Vlajky a incidenty zůstávají způsobilé.
+
+Při zmenšení odstupu za stejným soupeřem může režie místo dvou dlouhých desetinných údajů nabídnout ověřené meze. Například při zisku 0,407 s a odstupu 0,336 s lze říct „získal přes čtyři desetiny a je do půl sekundy“. Při přesně 0,400 s zisku se tato věta nesmí použít. Grafika si zachová vlastní přesnost.
+
+### Formulace
+
+Pro generování A/B/C použij funkční vzdálené připojení podle [návodu k modelu](../../v2.0.0/remote-commentary-microplan.md). V existující sekci uprav následující klíče a zachovej nastavení HTTPS adresy, modelu a proměnné s klíčem.
+
+```ini
+[commentary.llm]
+director_56 = true
+enabled = true
+provider = remote
+wording_policy = experimental_free
+mode = shadow
+```
+
+**Pozor na živý výběr tématu.** `shadow` oddělí jen výstup modelu. Režie může dál vybírat připravené věty pro hlas. První kontrolu proveď mimo vysílání. Použij `mode = live` až po vyhodnocení vět. Návrat k původní režii provedeš nastavením `director_56 = false` a obnovením původních voleb modelu.
+
+Režie určí obsah a vybere A pro přesné znění citlivých údajů, B pro běžnou aktualizaci nebo C pro živější formulaci souboje. Model dostane až tři ověřené varianty a vybere jednu anglickou větu do 24 slov. Pokud existuje jiná možnost, režie vynechá začátky posledních tří přijatých vět z posledních 120 s. Starší údaje se do výběru formulací nekopírují. Rozpočet 512 tokenů je pevný. Role jezdců, čísla a jednotky se kontrolují proti platnému podkladu. Při odmítnutí může zaznít připravená věta ze stejného podkladu.
+
+### Director 5.9
+
+[Profil `director_story_59`](../../../CONFIG.md) navazuje na 5.8. Režie sleduje, kam se vůz posunul od první známé pozice, jak se vyvíjelo první kolo a kdy se ze soupeře vpředu stal pronásledovatel. Posun z P20 na P13 znamená čistý zisk sedmi míst. Startovní rošt ani počet předjetí z něj odvodit nelze. Výpočet pořadí a grafika V5 zůstávají stejné.
+
+V `src/irswitch/events/` ukládá `director_arc.py` pozorování i v době, kdy komentátor mlčí. Změna relace, části víkendu, běhu nebo sledovaného jezdce paměť oddělí. `director_memory.py` omezuje opakování podle přijatých promluv. `director_59.py` připravuje [podklady pro model](../../v2.0.0/remote-commentary-microplan.md#director-59), kontroluje odpověď a nabízí místní zálohu. Dříve změřený odstup se popisuje v minulém čase. Změna pořadí či výměna soupeře může čekající hlášení souboje zneplatnit ještě před začátkem řeči.
+
+Při dostatku podkladů míří shrnutí prvního kola na 20 až 35 s a závěrečný rozbor na 30 až 45 s. Skutečná délka závisí na odpovědi a hlasu. Pouze závodní `FINISH` má na zahájení řeči 12 s. Ostatní lhůty pro začátek řeči se nemění. Při testu porovnej první kolo, změnu rolí soupeřů a celý dojezd v záznamu se stopou komentáře. Ověř i poslední větu před koncem přenosu.
+
+### Director 5.8
+
+[Volitelný profil](../../../CONFIG.md) rozlišuje uvítání streamu v OBS a úvod do každé části víkendu. Úvod má až tři pokusy s odstupem 9 s. Další čekající úvod dostane prostor 13 s po potvrzeném přehrání. Projev vychází z pohledu palubní kamery. Jméno vlastního jezdce se do zadání ani zálohy nedává. Jména soupeřů zůstávají pro rozlišení vztahů. Rozbor obou odstupů míří na 8 až 14 s. Při chybějících podkladech režie vynechá pouhé zopakování pořadí.
+
+Během závodu ve stavu `SessionState=4` řadíme vozy podle `CarIdxLapCompleted + CarIdxLapDistPct` v celkovém pořadí i ve třídách. Výpočet zachovává místa neznámých vozů, krátký výpadek překlene až na 2 s a při skoku do boxů podrží poslední polohu. Po změně stavu závodu a mimo závod platí pořadí SDK. Odstupy jsou odhady. Při testu sleduj průjezd cílem, odtah, smíšené třídy a zpožděný výsledek. Samotný záznam IBT bez polí soupeřů pro tento test nestačí.
+
+Ověřený výjezd mimo trať za jeden bod řešíme stručně. Při přírůstku alespoň dvou bodů a poklesu rychlosti alespoň 9 m/s během nejvýše 0,45 s při zpomalení nejméně 24 m/s² připouštíme možný kontakt. Prahy jsou pracovní a vyžadují další ověření. Bez důkazů se nehlásí příčina ani viník. Po zastavení čeká hlášení ztráty pozic na ustálení nejméně 6,5 s. Čas kola se při nesouladu s časomírou nevysílá.
+
+Pro zobrazení jednobodových výjezdů ve V5 použij `[events] incident_min_delta = 1` a `[race_observer] incident_classify = true`. V5 zobrazuje kartu událostí vpravo dole nad technickými údaji. Ve scéně VR umísti obrázek HF8 nad kartu. Po ukončení souboje může stejný blízký vůz zůstat ještě 1,5 s se současným odstupem. Změna soupeře, pořadí nebo ztráta dat kartu ruší. V cíli se počítají dokončená kola. Při testu v OBS ověř souběh s HF8 a porovnej potvrzení přehrání s tím, co je skutečně slyšet.
+
+### Director 5.7
+
+Při obrácení rolí ve stejném souboji přebírají navazující aktualizace informaci o změně nejvýše 4,5 s od prvního pozorování. První aktualizace ve stejném snímku tak údaj nesmaže. Nový vztah jej nezdědí.
+
+Pro oddělený test nastav [profil 5.7](../../../CONFIG.md) a v OBS ověř adresu zdroje `/overlay?renderer=v5`. Zkontroluj v API profil `Director/5.7` i skutečný obraz na výstupu scény. Záznam událostí sám viditelnost v OBS nedokládá.
+
+Režie sleduje nejvýše 64 soupeřů, změnu strany souboje, návrat po zastavení, rozdíl mezi sousedními koly a vývoj pořadí. Výchozí údaj pochází ze zelené vlajky nebo prvního pozorování a nedokládá startovní rošt. Změna klasifikace ruší porovnání pozic. V5 a komentář dostávají stejná pozorování a samostatně určují, co zobrazí nebo vysloví. Úspěšné přijetí přehrávání posouvá historii řeči.
+
+| Situace | Cílová délka v sekundách | Nejvýše slov |
+|---|---:|---:|
+| Naléhavá zpráva | 1–2 | 6 |
+| Změna pozice | 2–3 | 8 |
+| Souboj | 3–5 | 12 |
+| Vývoj příběhu nebo stručný výsledek | 5–8 | 18 |
+| Čas kola bez doloženého srovnání | 8–12 | 24 |
+| Rozbor tempa, pořadí nebo zastávky s doloženým srovnáním | 8–14 | 38 |
+| Dojezd s doloženým dřívějším lepším pořadím | 12–20 | 44 |
+
+Délka je vodítko. Model střídá začátky vět podle dění na trati, času nebo pozice. Při rozboru dostane aktuální stav a jedno srovnání, které Director spočítal. První věta patří aktuálnímu dění, druhá může navázat zájmenem. U kola se zvlášť kontroluje přesný čas, rozdíl v sekundách, směr a vztah k předchozímu kolu nebo osobnímu maximu. Model smí vrátit kratší větu nebo `SKIP`. Při odmítnutí může zaznít záložní text, dokud je podklad platný.
+
+V profilu 5.7 se pravidla opakování z 5.6 rozšiřují takto.
+
+- Po 27 s od přijetí poslední řeči může čerstvý vzorek zasadit pořadí do souvislostí s dřívějším maximem nebo prvním pozorováním. Při stejné pozici ve stejném kole po 27–150 s může zaznít čas minulého kola, případně srovnání obou měření. Dvě měření nedokládají nepřetržité držení pozice. Stejná souvislost se ve stejném kole neopakuje jen kvůli změně času měření.
+- Při tlaku zezadu může přijít další vstup po 32 s, pokud se odstup změnil alespoň o 0,2 s. Běžné hlášení času kola dál ustupuje souboji na 60 s. Během této doby má průběžná pozice prostor jen na krátkou větu do 12 slov. Výjezd mimo trať, návrat na trať nebo zastavení zahájí nové sledování pozice.
+- Když se během přípravy stíhání rychle mění odstup, může režie vypustit číslo. Nové potvrzení zmenšujícího se odstupu mezi stejnými jezdci může takovou větu podržet až do původní lhůty. Při doloženém růstu odstupu režie zruší hlášku o přibližování včetně záložní věty. Změna rolí nebo soupeře vyžaduje nové posouzení.
+- Po 32 s potvrzovaného stání v boxech může během následujících 5 s zaznít zpráva, pokud od posledního vstupu uplynulo alespoň 20 s. Výjezd s doloženým pořadím při vjezdu a výjezdu může čekat na dokončení řeči. Délku servisu z těchto údajů neodvozujeme.
+
+V režimu live se může během řeči připravovat jedna další odpověď. Supertonic kontroluje aktuálnost i po syntéze před zahájením přehrávání. U rozboru nebo souhrnu může přehrát první větu před dokončením druhé. Porovnej čas události, první signál, přesnost rolí a čísel, opakování a viditelnost v OBS. Kontroly významu zůstávají částečné.
+
+
+### Vlastní formulace podle příběhu
+
+V testovacím profilu ponech `director_56 = true`, `enabled = true`, `provider = remote` a adresu vzdáleného modelu. Nastav `wording_policy = director_story` a pro první kontrolu `mode = shadow`. Po načtení nastavení ověř v `/api/commentary/runtime` profil `Director/5.6/story`. Režim `shadow` dovoluje místní připravenou řeč. Pro zkoušku zcela bez zvuku použij izolované prostředí bez zvukového výstupu a bez připojení k OBS.
+
+Director popíše událost, současné role, vztahy a související historii. U stíhání rozliší odstup od zisku za stejným jezdcem. U trojice spočítá bližší stranu, ale z jediného měření nevyvozuje směr pohybu. Historie navazuje na přijaté přehrávání ve stejné relaci a běhu. Z posledních 120 s obsahuje nejvýše čtyři související okamžiky. Vstup neobsahuje věty pro přečtení, starý text ani obecný výpis telemetrie.
+
+Model může formulovat jednu vlastní anglickou větu nebo vrátit `SKIP`. Limity jsou 24 slov, 200 znaků a 512 tokenů na odpověď. Kontrola sleduje mimo jiné jména, směr, hodnoty a jednotky. Může odmítnout dobrou formulaci nebo propustit nepodloženou interpretaci. Při hodnocení porovnej původní fakta, skutečnou odpověď a konečný zdroj řeči. V `live` zůstane při `SKIP` ticho. Při selhání nebo odmítnutí může zaznít záložní věta ze stále platné události.
+
+Pro návrat k výběru z variant A/B/C nastav `wording_policy = experimental_free`. Nastavení `strict` obnoví kontrolu proti schváleným větám.
+
+### Test ve VR
+
+**Buchtanen Broadcast V5** podle storyboardu 5.1 je v návrhu PR #393 samostatný volitelný renderer. Pro společný test grafiky a hlasu uprav stávající sekce v odděleném profilu pro VR. Zachovej výše uvedené nastavení vzdáleného modelu včetně `director_56 = true`. Po kontrole výstupů změň v `[commentary.llm]` režim na `mode = live`.
+
+```ini
+[overlay]
+enabled = true
+v5_renderer = true
+v5_sysinfo = compact
+
+[event_engine]
+v2_payload = true
+
+[commentary]
+enabled = true
+
+[commentary.tts]
+backend = supertonic
+```
+
+Pro zkoušku bez iRacingu používá `--mock` v umělé telemetrii fiktivního jezdce jménem Morgan. Skutečný seznam jezdců se do ní nepřenáší. Použij [samostatný testovací profil](../../../README.md#race-overlay-obs-browser-source). Podle nastavení může služba i při `--mock` volat LLM, přehrát hlas přes TTS a ovládat OBS.
+
+1. Po změně INI načti konfiguraci přes `POST /config/reload`. Ve scéně VR ponech OBS Browser Source na `http://127.0.0.1:17321/overlay` s rozlišením 1920×1080 a použij **Refresh cache of current page**. Přípona `?v=1.2.25` v adresách JS a CSS slouží jen k obnově mezipaměti.
+2. Ve vlastnostech zdroje zkontroluj vlastní CSS. Staré pravidlo `body > :not(#sysinfo-widget)` s `display: none` skryje celý panel `#broadcast`. Průhledné pozadí může zůstat. Aktivuj scénu VR s dostupnou telemetrií a zkontroluj přímo v náhledu OBS červenou hlavičku s třídou, tratí, fází a kolem. Při souboji ověř společnou tabulku s pozicemi a odstupy. Grafika čerpá z `/ws/overlay` včetně `STATE_SNAPSHOT` a funguje i bez LLM.
+3. V [diagnostice komentáře](../../../API.md#get-apicommentaryruntime) zkontroluj stav konfigurace a hlasu. V krátké nahrávce ověř, že je současně vidět grafika a slyšet Supertonic. Samotné přijetí věty k přehrání slyšitelnost nepotvrzuje.
+
+Pro zkoušku mimo vysílání ponech `[switching] auto_start_broadcast` a `auto_stop_stream` vypnuté. Před závodem zkontroluj obě volby přímo v profilu použitém při startu. Pro automatický přenos vyber vysílání v OBS a spusť switcher před iRacingem. Po ukončení simulátoru se čeká na stav `QUIT` a interval `stop_stream_after_seconds`. Dojezd do cíle sám přenos neukončuje. [Podrobnosti k automatice](../../../CONFIG.md#auto_start_broadcast-výchozí-false).
+
+**Návrat k Pit Wall V4.** V témže profilu ponech `v2_payload = true` a uprav následující volby. Pro světlý Pit Wall lze zvolit `pit_wall_light`. Znovu načti konfiguraci a obnov zdroj.
+
+```ini
+[overlay]
+enabled = true
+theme = pit_wall_dark
+v4_assets = true
+v4_renderer = true
+v5_renderer = false
+```
+
+Při startu V4 přeskočí staré karty z HTTP `activeEvents` a obnoví platné příběhy ze zprávy `STATE_SNAPSHOT`. Při odpojení iRacingu zůstane SYSINFO. Pro porovnání obou rendererů nebo zobrazení samostatného SYSINFO použij [parametry zdroje](../../../API.md#get-overlay). Výběr grafiky neovlivní komentář.
+
+Ve zdrojích pod `src/irswitch/` doplňuje `race/pipeline.py` údaje o trati a jezdci. Modul `overlay/http.py` vybírá stránku `web/overlay/broadcast-v5.html` a připravuje [úvodní data pro V5](../../../API.md#get-apioverlaysnapshot).
+
+Při startu a po načtení změn INI předává `config_reload.py` přes `race/runtime.py` a `events/narrative_shadow_consumer.py` režii ověřený stav konfigurace se skrytými citlivými údaji. Při neplatné aktualizaci režie přestane připravovat nové věty a nepřehraje ani opožděnou odpověď modelu. Po opravě zopakuj `POST /config/reload`. Nastavením `[commentary] enabled = false` zabráníš zahájení nové automatické řeči.
+
+### Ověření před přenosem
+
+1. Porovnej stejnou stopu se zapnutou a vypnutou funkcí. Při opakování útoku stejného soupeře zkontroluj ID rozpracovaného požadavku a původní lhůtu. Při výměně soupeře nesmí zaznít stará odpověď.
+2. Během řeči potvrď posun ze sedmého na šesté místo. Po doznění má zaznít stále platný výsledek nejvýše jednou. Opakuj s odvolaným výsledkem a s vypnutím komentáře. V obou případech musí následovat ticho.
+3. V modelových odpovědích kontroluj jména, směr změny, hodnoty i jednotky. Při změně pořadí bez doloženého předjetí nesmí hlas ohlásit předjetí. V [diagnostice](../../../API.md) odliš přijetí věty od skutečného přehrání a čas do vyslovení údaje ověř v záznamu OBS.
+
 ## Studio integration (open work)
 
 UI followup [#379](https://github.com/Buchtanen/ir-obs-switcher/issues/379):

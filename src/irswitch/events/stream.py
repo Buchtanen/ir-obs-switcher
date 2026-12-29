@@ -134,6 +134,7 @@ class FrozenAcceptedEvent:
     priority: int
     overlay_payload: bytes | None = None
     story_payload: bytes | None = None
+    director_fields: tuple[tuple[str, str | int | float], ...] = ()
 
     def __post_init__(self) -> None:
         if not self.audiences:
@@ -161,6 +162,7 @@ def freeze_accepted_event(
     coalesce_key: tuple[str, ...] | None = None,
     overlay_payload: dict[str, Any] | None = None,
     story_payload: dict[str, Any] | None = None,
+    director_fields: tuple[tuple[str, str | int | float], ...] = (),
 ) -> FrozenAcceptedEvent:
     return FrozenAcceptedEvent(
         envelope=freeze_envelope(envelope),
@@ -176,6 +178,7 @@ def freeze_accepted_event(
             canonical_json_bytes(overlay_payload) if overlay_payload is not None else None
         ),
         story_payload=(canonical_json_bytes(story_payload) if story_payload is not None else None),
+        director_fields=director_fields,
     )
 
 

@@ -9,10 +9,7 @@ from irswitch.overlay.settings import EventPrioritySettings, EventSettings, Race
 
 
 def classify_incident_branch(state: RaceState) -> str:
-    """v1 spoken kinds: OffTrack around the tick → off_track, else unknown.
-
-    Nearby cars are never a spoken kind (metric only). No contact_object.
-    """
+    """Location alone does not establish a collision."""
     if state.player_track_surface == OFF_TRACK:
         return "off_track"
     return "unknown"
@@ -67,7 +64,11 @@ class IncidentEmitter:
             return []
         data: dict[str, object] = {"value": delta, "total": state.incidents}
         if self._race_observer.incident_classify:
-            data["branch"] = classify_incident_branch(state)
+            data["branch"] = (
+                "impact"
+                if delta >= 2 and state.impact_speed_loss_mps
+                else classify_incident_branch(state)
+            )
             data.update(nearby_car_metrics(state))
         return [
             CandidateEvent(

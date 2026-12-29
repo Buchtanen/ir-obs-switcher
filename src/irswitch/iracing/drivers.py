@@ -62,6 +62,19 @@ def speakable_name_mix_for_car(driver_info: object, car_idx: int | None) -> tupl
     return ()
 
 
+def driver_classes_by_car_idx(driver_info: object, count: int) -> tuple[int | None, ...]:
+    """Class IDs for scoring slots when only the session roster has the mapping."""
+    classes: list[int | None] = [None] * count
+    for row in _drivers_list(driver_info):
+        if not isinstance(row, Mapping):
+            continue
+        idx = row.get("CarIdx")
+        class_id = row.get("CarClassID")
+        if type(idx) is int and 0 <= idx < count and type(class_id) is int and class_id >= 0:
+            classes[idx] = class_id
+    return tuple(classes) if any(v is not None for v in classes) else ()
+
+
 def driver_names_by_car_idx(driver_info: object) -> tuple[str | None, ...]:
     """Build a CarIdx-indexed tuple of speakable names from DriverInfo."""
     drivers = _drivers_list(driver_info)
@@ -97,6 +110,24 @@ def name_for_car_idx(names: Sequence[str | None], car_idx: int | None) -> str | 
         return None
     value = names[car_idx]
     return value if value else None
+
+
+def player_display_labels(
+    driver_info: object, player_idx: int | None
+) -> tuple[str | None, str | None, str | None]:
+    """Only public HUD labels, never an entire driver row or a numeric class ID."""
+    if player_idx is not None and player_idx >= 0:
+        for row in _drivers_list(driver_info):
+            if not isinstance(row, Mapping) or row.get("CarIdx") != player_idx:
+                continue
+            number = row.get("CarNumber")
+            group = row.get("CarClassShortName")
+            return (
+                speakable_driver_name(row),
+                (_clean(number) or None) if isinstance(number, (str, int)) else None,
+                (_clean(group) or None) if isinstance(group, str) else None,
+            )
+    return None, None, None
 
 
 def _drivers_list(driver_info: object) -> Sequence[object]:

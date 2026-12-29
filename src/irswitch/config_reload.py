@@ -31,11 +31,13 @@ class CommentaryConfigCoordinator:
         *,
         automatic_enabled: bool,
         diagnostics: tuple[ConfigDiagnostic, ...],
+        valid: bool = True,
     ) -> None:
         self._lock = threading.Lock()
         self.ledger = ledger
         self._automatic_enabled = automatic_enabled
         self._diagnostics = diagnostics
+        self._valid = valid
 
     @classmethod
     def bootstrap(
@@ -59,7 +61,33 @@ class CommentaryConfigCoordinator:
                 and candidate.snapshot.values["commentary.enabled"]
             ),
             diagnostics=candidate.diagnostics,
+            valid=bool(candidate.valid and candidate.snapshot is not None),
         )
+
+    def narrative_projection(self) -> dict[str, object]:
+        """Detached, redacted validation and ledger view for the narrative actor."""
+        with self._lock:
+            ledger = self.ledger
+            projection = None
+            if self._valid:
+                projection = {
+                    "schemaVersion": "commentary-config/2",
+                    "desiredGeneration": ledger.desired_generation,
+                    "desiredHash": str(ledger.desired_snapshot.config_hash),
+                    "effectiveHash": str(ledger.effective_snapshot.config_hash),
+                    "applySequence": ledger.apply_sequence,
+                    "desiredValues": ledger.desired_snapshot.replay_values(),
+                    "effectiveValues": ledger.effective_snapshot.replay_values(),
+                    "pendingChanges": [
+                        {
+                            "key": item.key,
+                            "boundary": item.boundary,
+                            "desiredGeneration": item.desired_generation,
+                        }
+                        for item in ledger.pending_changes
+                    ],
+                }
+            return {"valid": self._valid, "ledger": projection}
 
     @property
     def automatic_enabled(self) -> bool:
@@ -84,6 +112,7 @@ class CommentaryConfigCoordinator:
             outcome = self.ledger.install(candidate)
             if outcome.installed:
                 self.ledger.apply_boundary("command")
+            self._valid = outcome.installed
             self._automatic_enabled = outcome.automatic_enabled
             self._diagnostics = outcome.diagnostics
         return outcome
@@ -114,6 +143,8 @@ LIVE_CONFIG_KEYS: frozenset[str] = frozenset(
         "overlay.language",
         "overlay.v4_assets",
         "overlay.v4_renderer",
+        "overlay.v5_renderer",
+        "overlay.v5_sysinfo",
         "overlay.session_tape",
         "event_engine.v2_payload",
         "event_engine.practice",

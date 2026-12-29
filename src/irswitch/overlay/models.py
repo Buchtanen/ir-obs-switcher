@@ -70,6 +70,11 @@ class TelemetrySnapshot:
     data_quality: str = "ok"  # ok/degraded/stale
     player_track_surface: int | None = None
     player_tow_time: float | None = None
+    engine_warnings: int | None = None
+    player_in_pit_stall: bool | None = None
+    pit_service_status: int | None = None
+    pit_repair_left: float | None = None
+    pit_opt_repair_left: float | None = None
     sector_start_pcts: tuple[float, ...] = ()
 
     @classmethod
@@ -136,7 +141,13 @@ class RaceState:
     data_quality: str = "ok"
     player_track_surface: int | None = None
     player_tow_time: float | None = None
+    engine_warnings: int | None = None
+    player_in_pit_stall: bool | None = None
+    pit_service_status: int | None = None
+    pit_repair_left: float | None = None
+    pit_opt_repair_left: float | None = None
     speed_mps: float | None = None
+    impact_speed_loss_mps: float | None = None
     session_flags: int | None = None
     session_flag_names: tuple[str, ...] = ()
     flag_checkered: bool = False
@@ -148,6 +159,11 @@ class RaceState:
     run_epoch: int = 0
     green_session_time: float | None = None
     green_lap_completed: int | None = None
+    track_name: str | None = None
+    class_name: str | None = None
+    car_number: str | None = None
+    player_name: str | None = None
+    total_laps: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = _asdict(self)

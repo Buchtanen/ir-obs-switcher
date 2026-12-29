@@ -207,6 +207,8 @@ class OverlayConsumer:
                         wire = decoded
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     logger.warning("invalid frozen overlay wire event_id=%s", accepted.event_id)
+            if accepted.director_fields and wire.get("format") == "v4":
+                wire["director57"] = dict(accepted.director_fields)
             story: dict[str, Any] | None = None
             if accepted.story_payload is not None:
                 try:

@@ -428,6 +428,21 @@ async def test_stop_stream_success(obs_client: ObsClient) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stays_active", [True, False])
+async def test_stop_stream_empty_reply_checks_output_once_command_sent(
+    obs_client: ObsClient, stays_active: bool
+) -> None:
+    mock_client = MagicMock()
+    mock_client.stop_stream.return_value = None
+    mock_client.get_stream_status.return_value.output_active = stays_active
+    with patch("irswitch.obs.client.ReqClient", return_value=mock_client):
+        await obs_client.connect(max_retries=1)
+        assert await obs_client.stop_stream() is (not stays_active)
+    mock_client.stop_stream.assert_called_once()
+    mock_client.get_stream_status.assert_called()
+
+
+@pytest.mark.asyncio
 async def test_stop_stream_not_running(obs_client: ObsClient) -> None:
     """Test stopping stream when not running."""
     mock_client = MagicMock()

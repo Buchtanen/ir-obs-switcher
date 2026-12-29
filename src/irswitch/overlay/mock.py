@@ -14,7 +14,22 @@ from irswitch.overlay.models import (
     PerformanceState,
     RaceState,
     SystemState,
+    TelemetrySnapshot,
 )
+
+
+def mock_player_snapshot(state: RaceState) -> TelemetrySnapshot:
+    """Provide an explicitly fictional roster for the mock commentary path."""
+    idx = state.player_car_idx
+    return TelemetrySnapshot(
+        connected=state.connected,
+        player_car_idx=idx,
+        car_idx_driver_name=(None,) * idx + ("Morgan",) if idx is not None else (),
+        subsession_id=state.subsession_id,
+        session_num=state.session_num,
+        track_id="mock",
+        session_time=state.session_time,
+    )
 
 
 def mock_race_state(elapsed: float) -> RaceState:
@@ -26,6 +41,11 @@ def mock_race_state(elapsed: float) -> RaceState:
         player_car_idx=4,
         position=7,
         class_position=5,
+        track_name="Summit Point",
+        class_name="GT4",
+        car_number="64",
+        player_name="Morgan",
+        total_laps=20,
         lap=12,
         lap_completed=11,
         current_lap_time=40.0 + elapsed,
